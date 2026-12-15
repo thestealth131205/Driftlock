@@ -112,7 +112,7 @@ private data class LastUpKey(
 // Long-press the space bar, then drag horizontally to scrub the cursor left/right; the further the drag
 // strays from the initial touch point, the faster the cursor moves. A tap (released before the long-press
 // timeout, without entering scrub mode) still inserts a normal space.
-private data class TrackedSpaceScrub(
+data class TrackedSpaceScrub(
     val id: PointerId,
     val downKey: TouchKey,
     val downPosition: Offset,

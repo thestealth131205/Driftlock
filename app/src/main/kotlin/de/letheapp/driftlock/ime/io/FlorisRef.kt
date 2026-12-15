@@ -47,7 +47,7 @@ import org.k3lp.lib.meta.source.SourceFileRef
 @JvmInline
 value class FlorisRef private constructor(val uri: Uri) : SourceFileRef {
     companion object {
-        internal const val SCHEME_FLORIS = "florisboard"
+        internal const val SCHEME_FLORIS = "driftlock"
 
         internal const val AUTHORITY_APP_UI = "app-ui"
 

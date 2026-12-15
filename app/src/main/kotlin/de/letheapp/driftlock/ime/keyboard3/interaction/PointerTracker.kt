@@ -37,6 +37,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastFold
 import androidx.compose.ui.util.fastForEach
 import de.letheapp.driftlock.app.FlorisPreferenceStore
+import de.letheapp.driftlock.ime.keyboard3.ImeActions
 import de.letheapp.driftlock.ime.keyboard3.ImeController
 import de.letheapp.driftlock.ime.keyboard3.LocalImeController
 import de.letheapp.driftlock.ime.keyboard3.touch.InputShiftState
@@ -60,6 +61,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.k3lp.model.K3Model
 import org.k3lp.model.layer.K3LayerId
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.time.Duration
 
@@ -107,6 +109,22 @@ private data class LastUpKey(
     val uptimeMillis: Long,
 )
 
+// Long-press the space bar, then drag horizontally to scrub the cursor left/right; the further the drag
+// strays from the initial touch point, the faster the cursor moves. A tap (released before the long-press
+// timeout, without entering scrub mode) still inserts a normal space.
+private data class TrackedSpaceScrub(
+    val id: PointerId,
+    val downKey: TouchKey,
+    val downPosition: Offset,
+    val lastPosition: Offset,
+    val isScrubbing: Boolean,
+    val activationJob: Job,
+    val tickJob: Job?,
+)
+
+private const val SPACE_SCRUB_MIN_CHARS_PER_SECOND = 2f
+private const val SPACE_SCRUB_MAX_CHARS_PER_SECOND = 20f
+
 // TODO the sync of this class is a bit messy
 class PointerTracker(
     val touchKeyboard: TouchKeyboard,
@@ -114,6 +132,8 @@ class PointerTracker(
     val interactionController: InteractionController,
     val showSimplePopups: Boolean,
     val peekDistanceSqMin: Float,
+    val spaceScrubDeadZonePx: Float,
+    val spaceScrubMaxDragPx: Float,
 ) {
     private val mutationGuard = Mutex()
 
@@ -124,6 +144,9 @@ class PointerTracker(
         field = MutableStateFlow(null)
 
     val trackedMultiTapSeq: StateFlow<TrackedMultiTapSeq?>
+        field = MutableStateFlow(null)
+
+    private val trackedSpaceScrub: StateFlow<TrackedSpaceScrub?>
         field = MutableStateFlow(null)
 
     private var lastUpKeyState: LastUpKey? = null
@@ -153,6 +176,11 @@ class PointerTracker(
         val keyRepeatDelay = timingOptions.getKeyRepeatDelay(downKey.attrs.output)
         val longPressTimeout = timingOptions.getLongPressTimeout(downKey.attrs.output)
         val doubleTapTimeout = timingOptions.doubleTapTimeout
+
+        if (downKey.isSuitableForSpaceBarDisplayOverride) {
+            handleSpaceBarDown(down, downKey, longPressTimeout)
+            return
+        }
 
         val peekLayerId = downKey.attrs.layerId
         if (peekLayerId != null) {
@@ -270,7 +298,55 @@ class PointerTracker(
         }
     }
 
+    context(scope: CoroutineScope)
+    private fun handleSpaceBarDown(down: PointerInputChange, downKey: TouchKey, longPressTimeout: Duration) {
+        trackedMultiTapSeq.value?.let { multiTapSeq ->
+            scope.launch { mutateLocked { multiTapSeq.commit() } }
+        }
+        val activationJob = scope.launch {
+            delay(longPressTimeout)
+            mutateLocked {
+                val scrub = trackedSpaceScrub.value?.takeIf { it.id == down.id } ?: return@mutateLocked
+                interactionController.performFeedback(InteractionKind.LongPress)
+                val tickJob = scope.launch(Dispatchers.Default) {
+                    while (isActive) {
+                        val current = trackedSpaceScrub.value?.takeIf { it.id == down.id } ?: break
+                        val dx = current.lastPosition.x - current.downPosition.x
+                        val overshoot = abs(dx) - spaceScrubDeadZonePx
+                        if (overshoot > 0f) {
+                            val fraction = (overshoot / (spaceScrubMaxDragPx - spaceScrubDeadZonePx))
+                                .fastCoerceIn(0f, 1f)
+                            val charsPerSecond = SPACE_SCRUB_MIN_CHARS_PER_SECOND +
+                                (SPACE_SCRUB_MAX_CHARS_PER_SECOND - SPACE_SCRUB_MIN_CHARS_PER_SECOND) * fraction
+                            imeController.updateState {
+                                emit(if (dx < 0f) ImeActions.ArrowLeft else ImeActions.ArrowRight)
+                            }
+                            interactionController.performFeedback(InteractionKind.KeyRepeat)
+                            delay((1000f / charsPerSecond).toLong().coerceAtLeast(16L))
+                        } else {
+                            delay(32L)
+                        }
+                    }
+                }
+                trackedSpaceScrub.value = scrub.copy(isScrubbing = true, tickJob = tickJob)
+            }
+        }
+        trackedSpaceScrub.value = TrackedSpaceScrub(
+            id = down.id,
+            downKey = downKey,
+            downPosition = down.position,
+            lastPosition = down.position,
+            isScrubbing = false,
+            activationJob = activationJob,
+            tickJob = null,
+        )
+        interactionController.performFeedback(InteractionKind.KeyPress)
+    }
+
     suspend fun handleMove(move: PointerInputChange, size: IntSize) {
+        trackedSpaceScrub.value?.takeIf { it.id == move.id }?.let { scrub ->
+            trackedSpaceScrub.value = scrub.copy(lastPosition = move.position)
+        }
         trackedPeekPointer.value?.takeIf { it.id == move.id }?.let { trackedPointer ->
             val distanceSq = (move.position - trackedPointer.down.position).getDistanceSquared()
             if (trackedPointer.peekLine != null || distanceSq >= peekDistanceSqMin) {
@@ -305,6 +381,17 @@ class PointerTracker(
 
     context(scope: CoroutineScope)
     suspend fun handleUp(up: PointerInputChange, size: IntSize) {
+        trackedSpaceScrub.value?.takeIf { it.id == up.id }?.let { scrub ->
+            scrub.activationJob.cancel()
+            scrub.tickJob?.cancel()
+            if (!scrub.isScrubbing) {
+                imeController.updateState {
+                    scrub.downKey.attrs.output?.let { emit(it) }
+                }
+            }
+            trackedSpaceScrub.value = null
+            lastUpKeyState = LastUpKey(scrub.downKey, up.uptimeMillis)
+        }
         trackedPeekPointer.value?.takeIf { it.id == up.id }?.let { trackedPointer ->
             imeController.updateState {
                 trackedPointer.peekKey?.attrs?.output?.let { emit(it) }
@@ -369,11 +456,23 @@ class PointerTracker(
                 cancelOutput()
             }
         }
+        trackedSpaceScrub.value?.id?.let { id ->
+            if (changes.fastAll { it.id != id }) {
+                cancelSpaceScrub()
+            }
+        }
     }
 
     suspend fun cancelAll() {
         cancelPeek()
         cancelOutput()
+        cancelSpaceScrub()
+    }
+
+    private fun cancelSpaceScrub() {
+        val scrub = trackedSpaceScrub.getAndUpdate { null } ?: return
+        scrub.activationJob.cancel()
+        scrub.tickJob?.cancel()
     }
 
     private suspend fun cancelPeek() {
@@ -448,9 +547,20 @@ fun rememberPointerTracker(
     val showSimplePopups by prefs.keyboard.popupEnabled.collectAsState()
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
+    // TODO make configurable
+    val spaceScrubDeadZonePx = with(density) { 20.dp.toPx() }
+    val spaceScrubMaxDragPx = with(density) { 160.dp.toPx() }
 
     val pointerTracker = remember(touchKeyboard, showSimplePopups) {
-        PointerTracker(touchKeyboard, imeController, interactionController, showSimplePopups, peekDistanceSqMin)
+        PointerTracker(
+            touchKeyboard,
+            imeController,
+            interactionController,
+            showSimplePopups,
+            peekDistanceSqMin,
+            spaceScrubDeadZonePx,
+            spaceScrubMaxDragPx,
+        )
     }
 
     return pointerTracker

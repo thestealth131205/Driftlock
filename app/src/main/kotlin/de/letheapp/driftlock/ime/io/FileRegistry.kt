@@ -31,7 +31,7 @@ object FileRegistry {
     val FlexExtension = Entry(
         type = Type.BINARY,
         fileExt = "flex",
-        mediaType = "application/vnd.florisboard.extension+zip",
+        mediaType = "application/vnd.driftlock.extension+zip",
         alternativeMediaTypes = listOf(
             "application/zip",
             "application/octet-stream",

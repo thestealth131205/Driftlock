@@ -69,3 +69,5 @@ target/
 # Lokale Secrets (dürfen nie ins Repo)
 DriftLock-gittoken.md
 mainserverkey.md
+/secrets/
+.kotlin/

@@ -80,10 +80,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         return loadDictionary(dictionaryLanguageFor(subtype.primaryLocale))
     }
 
-    override suspend fun preload(subtype: Subtype) = withContext(Dispatchers.IO) {
+    override suspend fun preload(subtype: Subtype): Unit = withContext(Dispatchers.IO) {
         // Is kept in sync with the active keyboard subtype of the user, however a new preload does not necessary mean
         // the previous language is not needed anymore (e.g. if the user constantly switches between two subtypes)
         loadDictionary(dictionaryLanguageFor(subtype.primaryLocale))
+        Unit
     }
 
     override suspend fun spell(

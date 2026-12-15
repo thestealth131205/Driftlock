@@ -1,0 +1,868 @@
+/*
+ * Copyright (C) 2026 The FlorisBoard Contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+import de.letheapp.driftlock.ime.text.key.KeyCode
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package de.letheapp.driftlock.ime.keyboard3
+
+import android.icu.text.BreakIterator
+import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.inputmethod.InputConnection
+import androidx.compose.runtime.staticCompositionLocalOf
+import de.letheapp.driftlock.FlorisApplication
+import de.letheapp.driftlock.FlorisImeService
+import de.letheapp.driftlock.app.FlorisPreferenceStore
+import de.letheapp.driftlock.ime.ImeUiMode
+import de.letheapp.driftlock.ime.clipboard.ClipboardManager
+import de.letheapp.driftlock.ime.clipboard.provider.ClipboardItem
+import de.letheapp.driftlock.ime.clipboard.provider.ItemType
+import de.letheapp.driftlock.ime.editor.FlorisEditorInfo
+import de.letheapp.driftlock.ime.editor.ImeOptions
+import de.letheapp.driftlock.ime.editor.InputAttributes
+import de.letheapp.driftlock.ime.io.StorageController
+import de.letheapp.driftlock.ime.keyboard.IncognitoMode
+import de.letheapp.driftlock.ime.keyboard3.extension.loadFoundationKeyboard
+import de.letheapp.driftlock.ime.keyboard3.hint.FlickKeyHintPlacement
+import de.letheapp.driftlock.ime.keyboard3.hint.LongPressKeyHintPlacement
+import de.letheapp.driftlock.ime.keyboard3.touch.FnKeyArrangement
+import de.letheapp.driftlock.ime.keyboard3.touch.InputShiftState
+import de.letheapp.driftlock.ime.keyboard3.touch.ShiftKeyBehavior
+import de.letheapp.driftlock.ime.keyboard3.touch.TouchModelCache
+import de.letheapp.driftlock.ime.keyboard3.touch.TouchModelOptions
+import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionType
+import de.letheapp.driftlock.ime.nlp.BreakIterators
+import de.letheapp.driftlock.ime.nlp.ClipboardSuggestionCandidate
+import de.letheapp.driftlock.ime.nlp.SuggestionCandidate
+import de.letheapp.driftlock.ime.text.key.KeyVariation
+import de.letheapp.driftlock.lib.FlorisLocale
+import de.letheapp.driftlock.lib.devtools.flogDebug
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.florisboard.lib.kotlin.collectIn
+import org.k3lp.lib.text.K3Descriptor
+import org.k3lp.lib.text.K3String
+import org.k3lp.lib.text.K3StringOrDescriptor
+import org.k3lp.lib.text.asK3String
+import org.k3lp.model.K3Model
+import org.k3lp.model.layer.K3LayerId
+import org.k3lp.runtime.K3Content
+import org.k3lp.runtime.K3InputMethod
+import org.k3lp.runtime.K3SurroundingText
+import org.k3lp.runtime.K3TextRange
+import java.lang.ref.WeakReference
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+
+/**
+ * Provides the [ImeController] instance this composition tree is associated with.
+ */
+val LocalImeController = staticCompositionLocalOf<ImeController> {
+    error("No IME controller is associated with this composition tree.")
+}
+
+@OptIn(ExperimentalAtomicApi::class)
+class ImeController(
+    storageController: StorageController,
+    val clipboardManager: ClipboardManager, // TODO ClipboardController
+    initialState: ImeState = ImeState(),
+    val touchModelCache: TouchModelCache = TouchModelCache(),
+) : K3InputMethod<ImeState, ImeEditor, ImeController.UpdateImeStateScope>(
+    initialState = initialState,
+) {
+    private val prefs by FlorisPreferenceStore
+    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val breakIterators = BreakIterators()
+    private val expectedContentQueue = ExpectedContentQueue()
+    private var emitInterceptor = AtomicReference<EmitInterceptor?>(null)
+
+    // TODO this is a hack, see ImeEditor for the same pattern; ImeController has no Context/DI of its own
+    private val nlpManager by lazy { FlorisApplication.getHack().nlpManager.value }
+    private val subtypeManager by lazy { FlorisApplication.getHack().subtypeManager.value }
+
+    // Tracks the most recent autocorrect replacement so a following backspace can undo it instead of just
+    // deleting one character. Cleared/consumed after a single use, see [UpdateImeStateScope.emitBackspace].
+    private var lastAutoCommit: AutoCommitRecord? = null
+
+    private data class AutoCommitRecord(
+        val originalText: String,
+        val correctedText: String,
+        val boundaryChar: String,
+        val positionAfterCommit: Int,
+    )
+
+    val activeTouchModelOptions = combine<Any, TouchModelOptions>(
+        prefs.keyboard.numberRow.asFlow(),
+        prefs.keyboard.fnKeyEnabled.asFlow(),
+        prefs.keyboard.fnKeyArrangement.asFlow(),
+        prefs.keyboard.longPressKeyHintEnabled.asFlow(),
+        prefs.keyboard.longPressKeyHintPlacement.asFlow(),
+        prefs.keyboard.multiTapHighlightEnabled.asFlow(),
+        prefs.keyboard.flickKeyHintEnabled.asFlow(),
+        prefs.keyboard.flickKeyHintPlacement.asFlow(),
+    ) { values ->
+        TouchModelOptions(
+            showNumberRow = values[0] as Boolean,
+            fnKeyEnabled = values[1] as Boolean,
+            fnKeyArrangement = values[2] as FnKeyArrangement,
+            longPressKeyHintEnabled = values[3] as Boolean,
+            longPressKeyHintPlacement = values[4] as LongPressKeyHintPlacement,
+            multiTapHighlightEnabled = values[5] as Boolean,
+            flickKeyHintEnabled = values[6] as Boolean,
+            flickKeyHintPlacement = values[7] as FlickKeyHintPlacement,
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, TouchModelOptions.Default)
+
+    // TODO check if we can implement this differently
+    val activeSmartbarVisibleDynamicActionsCount = MutableStateFlow(0)
+
+    init {
+        combine(
+            prefs.devtools.enabled.asFlow(),
+            prefs.devtools.showDragAndDropHelpers.asFlow(),
+        ) { devtoolsEnabled, showDragAndDropHelpers ->
+            devtoolsEnabled && showDragAndDropHelpers
+        }.collectIn(scope) { showDragAndDropHelpers ->
+            updateState {
+                state = state.copy(
+                    flags = state.flags
+                        .withDebugShowDragAndDropHelpers(showDragAndDropHelpers),
+                )
+            }
+        }
+
+        // TODO proper stateful compilation
+        scope.launch {
+            loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value)
+        }
+    }
+
+    fun onHardwareKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event == null) {
+            return false
+        }
+        return when (keyCode) {
+            // TODO KeyEvent.KEYCODE_SPACE (auto-commit candidate)
+            KeyEvent.KEYCODE_DEL -> true
+            KeyEvent.KEYCODE_FORWARD_DEL -> true
+            // TODO KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT
+            else -> false
+        }
+    }
+
+    fun onHardwareKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event == null) {
+            return false
+        }
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> {
+                updateStateBlocking {
+                    emitBackspace()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_FORWARD_DEL -> {
+                updateStateBlocking {
+                    emitForwardDelete()
+                }
+                true
+            }
+            // TODO KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT
+            else -> false
+        }
+    }
+
+    fun setEmitInterceptor(interceptor: EmitInterceptor?) {
+        emitInterceptor.store(interceptor)
+    }
+
+    fun snapshotState(): ImeState = activeState.value
+
+    // TODO evaluate if we can move to a clean coroutine-based approach in FlorisBoard
+    //  for now this helper can be used to update the state from non-suspending contexts
+    inline fun updateStateBlocking(crossinline function: UpdateImeStateScope.() -> Unit) {
+        runBlocking {
+            updateState(function)
+        }
+    }
+
+    override fun updateStateScopeOf(state: ImeState): UpdateImeStateScope {
+        return UpdateImeStateScope(state)
+    }
+
+    inner class UpdateImeStateScope(
+        state: ImeState,
+    ) : UpdateStateScope<ImeState, ImeEditor>(state) {
+        fun handleStartInputView(
+            ic: WeakReference<InputConnection>,
+            info: FlorisEditorInfo,
+        ) {
+            val newTouchLayerId: K3LayerId
+            val keyVariation: KeyVariation
+            when (info.inputAttributes.type) {
+                InputAttributes.Type.NUMBER -> {
+                    keyVariation = KeyVariation.NORMAL
+                    newTouchLayerId = ImeLayerIds.Numpad
+                }
+                InputAttributes.Type.PHONE -> {
+                    keyVariation = KeyVariation.NORMAL
+                    newTouchLayerId = ImeLayerIds.Telpad
+                }
+                InputAttributes.Type.TEXT -> {
+                    keyVariation = when (info.inputAttributes.variation) {
+                        InputAttributes.Variation.EMAIL_ADDRESS,
+                        InputAttributes.Variation.WEB_EMAIL_ADDRESS,
+                            -> {
+                            KeyVariation.EMAIL_ADDRESS
+                        }
+                        InputAttributes.Variation.PASSWORD,
+                        InputAttributes.Variation.VISIBLE_PASSWORD,
+                        InputAttributes.Variation.WEB_PASSWORD,
+                            -> {
+                            KeyVariation.PASSWORD
+                        }
+                        InputAttributes.Variation.URI -> {
+                            KeyVariation.URI
+                        }
+                        else -> {
+                            KeyVariation.NORMAL
+                        }
+                    }
+                    newTouchLayerId = ImeLayerIds.Base
+                }
+                else -> {
+                    keyVariation = KeyVariation.NORMAL
+                    newTouchLayerId = ImeLayerIds.Base
+                }
+            }
+            val initialSelection = info.initialSelection
+            val initialSurrounding = K3SurroundingText(
+                textBefore = info.getInitialTextBeforeCursor(20)?.toString() ?: "",
+                textSelected = info.getInitialSelectedText()?.toString() ?: "",
+                textAfter = info.getInitialTextAfterCursor(20)?.toString() ?: "",
+            )
+
+            val rememberCapsLockState = prefs.typing.rememberCapsLockState.get() &&
+                state.flags.inputShiftState == InputShiftState.CAPS_LOCK
+
+            state = state.copy(
+                editor = ImeEditor(ic, info),
+                touchLayerId = when {
+                    rememberCapsLockState && newTouchLayerId.isTextLayer() -> ImeLayerIds.Caps
+                    else -> newTouchLayerId
+                },
+                flags = state.flags
+                    .withKeyVariation(keyVariation)
+                    .withImeUiMode(
+                        if (state.flags.imeUiMode != ImeUiMode.CLIPBOARD || prefs.clipboard.historyHideOnNextTextField.get()) {
+                            ImeUiMode.TEXT
+                        } else {
+                            state.flags.imeUiMode
+                        }
+                    )
+                    .withActionsOverflowVisible(false)
+                    .withActionsEditorVisible(false)
+                    .withInputShiftState(
+                        when {
+                            rememberCapsLockState -> InputShiftState.CAPS_LOCK
+                            else -> InputShiftState.UNSHIFTED
+                        }
+                    )
+                    .withComposingEnabled(
+                        when (newTouchLayerId) {
+                            ImeLayerIds.Numpad, ImeLayerIds.Telpad -> false
+                            else -> keyVariation != KeyVariation.PASSWORD &&
+                                // TODO review if this is the correct approach for composing region support detection
+                                //  important: for codemirror6 in browsers, it is important that composing is disabled,
+                                //  else all sorts of weird behavior starts to occur
+                                info.isRichInputEditor &&
+                                info.inputAttributes.flagTextAutoCorrect &&
+                                !info.inputAttributes.variation.isWeb
+                        }
+                    )
+                    .withIncognitoMode(
+                        when (prefs.suggestion.incognitoMode.get()) {
+                            IncognitoMode.FORCE_OFF -> false
+                            IncognitoMode.FORCE_ON -> true
+                            IncognitoMode.DYNAMIC_ON_OFF -> {
+                                info.imeOptions.flagNoPersonalizedLearning ||
+                                    prefs.suggestion.forceIncognitoModeFromDynamic.get()
+                            }
+                        }
+                    )
+            )
+            resetContent(initialSelection, initialSurrounding)
+            expectedContentQueue.clear()
+        }
+
+        fun handleUpdateSelection(newSelection: K3TextRange) {
+            val content = expectedContentQueue.popUntilOrNull { it.selection == newSelection }
+            if (content != null) {
+                if (content.hasSufficientCtx()) {
+                    flogDebug { "expected content match -> deduplicate" }
+                    return
+                } else {
+                    flogDebug { "expected content match but insufficient ctx -> re-query content" }
+                }
+            } else {
+                flogDebug { "no expected content matched -> re-query content" }
+            }
+            expectedContentQueue.clear()
+            resetContent(newSelection, state.editor.getSurroundingText(50, 10))
+            expectedContentQueue.push(state.content)
+        }
+
+        private fun K3Content.hasSufficientCtx(): Boolean {
+            return offset == 0 || surroundingText.textBefore.length > 8
+        }
+
+        override fun emit(value: K3StringOrDescriptor) {
+            val interceptor = emitInterceptor.load()
+            if (interceptor != null) {
+                interceptor.onEmit(value)
+                return
+            }
+            super.emit(value)
+        }
+
+        override fun emitText(value: K3String) {
+            val committedText = value.toText()
+            val correction = if (isWordBoundaryText(committedText)) applyAutoCorrection() else null
+            if (correction == null) {
+                lastAutoCommit = null
+            }
+            super.emitText(value)
+            expectedContentQueue.push(state.content)
+            reevaluateInputShiftState()
+            if (correction != null) {
+                lastAutoCommit = AutoCommitRecord(
+                    originalText = correction.first,
+                    correctedText = correction.second,
+                    boundaryChar = committedText,
+                    positionAfterCommit = state.content.selection.min,
+                )
+            }
+            if (!state.editor.info.isRawInputEditor) {
+                nlpManager.suggest(subtypeManager.activeSubtype, state.content)
+            }
+        }
+
+        /**
+         * Checks whether [text] is a word-boundary commit (whitespace or a single punctuation symbol that ends a
+         * word per the active punctuation rule), i.e. the point at which an eligible autocorrect candidate should
+         * be committed in place of the word just typed.
+         */
+        private fun isWordBoundaryText(text: String): Boolean {
+            if (text.isEmpty()) return false
+            if (text.isBlank()) return true
+            if (text.length != 1) return false
+            val rule = nlpManager.getActivePunctuationRule()
+            return rule.symbolsPrecedingAutoSpace.contains(text[0]) ||
+                rule.symbolsPrecedingPhantomSpace.contains(text[0])
+        }
+
+        /**
+         * Replaces the word currently being composed (if any) with the active autocorrect candidate, if one is
+         * eligible. Returns the (originalText, correctedText) pair on success, so the caller can remember it for a
+         * possible undo-on-backspace, or null if nothing was corrected.
+         */
+        private fun applyAutoCorrection(): Pair<String, String>? {
+            if (!prefs.suggestion.enabled.get() || !prefs.correction.autoCorrectEnabled.get() ||
+                state.editor.info.isRawInputEditor
+            ) return null
+            if (state.content.selection.isNotCollapsed()) return null
+            val composition = state.content.composition ?: return null
+            val wordLen = composition.end - composition.start
+            if (wordLen <= 0) return null
+            val candidate = nlpManager.getAutoCommitCandidate() ?: return null
+            val correctedText = candidate.text.toString()
+            val textBefore = state.content.surroundingText.textBefore
+            val originalText = textBefore.takeLast(wordLen)
+            if (originalText.isBlank() || correctedText.equals(originalText, ignoreCase = true)) return null
+            val newSelection = K3TextRange(composition.start + correctedText.length)
+            state.editor.replaceText(
+                range = composition.asRange(),
+                text = correctedText,
+                newSelection = newSelection,
+                newComposition = null,
+            )
+            state = state.copy(
+                content = state.content.copy(
+                    surroundingText = state.content.surroundingText.copy(
+                        textBefore = textBefore.dropLast(wordLen) + correctedText,
+                    ),
+                    selection = newSelection,
+                    composition = null,
+                ),
+            )
+            nlpManager.clearSuggestions()
+            scope.launch {
+                candidate.sourceProvider?.notifySuggestionAccepted(subtypeManager.activeSubtype, candidate)
+            }
+            return originalText to correctedText
+        }
+
+        override fun emitDescriptor(descriptor: K3Descriptor) {
+            val windowController = FlorisImeService.windowControllerOrNull()
+            when (descriptor) {
+                // TODO once k3lp supports this remove
+                ImeActions.Delete -> emitForwardDelete()
+                // TODO evaluate use of modern cursor anchor API instead of sending raw key events
+                ImeActions.ArrowDown -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_DOWN)
+                ImeActions.ArrowLeft -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_LEFT)
+                ImeActions.ArrowRight -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_RIGHT)
+                ImeActions.ArrowUp -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_UP)
+                // TODO clipboard manager needs a rewrite to match the new state paradigm
+                ImeActions.ClipboardCopy -> {
+                    if (state.editor.info.isRichInputEditor) {
+                        val text = state.content.surroundingText.textSelected
+                        if (text.isNotEmpty()) {
+                            clipboardManager.addNewPlaintext(text)
+                        }
+                    } else {
+                        state.editor.performClipboardCopy()
+                    }
+                }
+                ImeActions.ClipboardCut -> {
+                    if (state.editor.info.isRichInputEditor) {
+                        val text = state.content.surroundingText.textSelected
+                        if (text.isNotEmpty()) {
+                            clipboardManager.addNewPlaintext(text)
+                            emitBackspace()
+                        }
+                    } else {
+                        state.editor.performClipboardCut()
+                    }
+                }
+                ImeActions.ClipboardPaste -> {
+                    if (state.editor.info.isRichInputEditor) {
+                        emitClipboardItem(clipboardManager.primaryClip)
+                    } else {
+                        state.editor.performClipboardPaste()
+                    }
+                }
+                ImeActions.ClipboardClearHistory -> clipboardManager.clearHistory()
+                ImeActions.ClipboardClearFullHistory -> clipboardManager.clearFullHistory()
+                ImeActions.ClipboardClearPrimaryClip -> {
+                    if (prefs.clipboard.clearPrimaryClipAffectsHistoryIfUnpinned.get()) {
+                        clipboardManager.primaryClip?.let { clipboardManager.deleteClip(it, onlyIfUnpinned = true) }
+                    }
+                    clipboardManager.updatePrimaryClip(null)
+                    // TODO we have no ref here:
+                    //  appContext.showShortToastSync(R.string.clipboard__cleared_primary_clip)
+                }
+                ImeActions.SelectAll -> state.editor.performSelectAll()
+                ImeActions.Share -> {
+                    val text = state.content.surroundingText.textSelected
+                    if (text.isNotEmpty()) {
+                        state.editor.performTextShare()
+                    }
+                }
+                ImeActions.ShowImeWindow -> FlorisImeService.showUi()
+                ImeActions.HideImeWindow -> FlorisImeService.hideUi()
+                ImeActions.ShowTextPanel -> {
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(ImeUiMode.TEXT),
+                    )
+                }
+                ImeActions.ShowMediaPanel -> {
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(ImeUiMode.MEDIA),
+                    )
+                }
+                ImeActions.ShowClipboardPanel -> {
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(ImeUiMode.CLIPBOARD),
+                    )
+                }
+                ImeActions.Undo -> state.editor.performUndo()
+                ImeActions.Redo -> state.editor.performRedo()
+                ImeActions.Settings -> FlorisImeService.launchSettings()
+                ImeActions.ShowInputMethodPicker -> FlorisImeService.showImePicker()
+                ImeActions.SwitchToPrevInputMethod -> FlorisImeService.switchToPrevInputMethod()
+                ImeActions.SwitchToNextInputMethod -> FlorisImeService.switchToNextInputMethod()
+                ImeActions.ShowSubtypePicker -> {} // TODO
+                ImeActions.SwitchToPrevSubtype -> {} // TODO
+                ImeActions.SwitchToNextSubtype -> {} // TODO
+                ImeActions.ToggleActionsEditor -> {
+                    state = state.copy(
+                        flags = state.flags
+                            .withActionsEditorVisible(!state.flags.isActionsEditorVisible),
+                    )
+                }
+                ImeActions.ToggleActionsOverflow -> {
+                    state = state.copy(
+                        flags = state.flags
+                            .withActionsOverflowVisible(!state.flags.isActionsOverflowVisible),
+                    )
+                }
+                ImeActions.ToggleCompactLayout -> windowController?.actions?.toggleCompactLayout()
+                ImeActions.ToggleFloatingWindow -> windowController?.actions?.toggleFloatingWindow()
+                ImeActions.ToggleResizeMode -> windowController?.editor?.toggleEnabled()
+                ImeActions.CompactLayoutToLeft -> windowController?.actions?.compactLayoutToLeft()
+                ImeActions.CompactLayoutToRight -> windowController?.actions?.compactLayoutToRight()
+                ImeActions.ExternalVoiceInput -> FlorisImeService.switchToVoiceInputMethod()
+                else -> super.emitDescriptor(descriptor)
+            }
+            reevaluateInputShiftState()
+        }
+
+        override fun emitBackspace() {
+            val info = state.editor.info
+            if (info.isRawInputEditor) {
+                state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL)
+                lastAutoCommit = null
+                return
+            }
+            val autoCommit = lastAutoCommit
+            lastAutoCommit = null
+            if (autoCommit != null &&
+                state.content.selection.isCollapsed() &&
+                state.content.selection.min == autoCommit.positionAfterCommit
+            ) {
+                val removedLength = autoCommit.correctedText.length + autoCommit.boundaryChar.length
+                val rangeStart = autoCommit.positionAfterCommit - removedLength
+                val newSelection = K3TextRange(rangeStart + autoCommit.originalText.length)
+                state.editor.replaceText(
+                    range = K3TextRange(rangeStart, autoCommit.positionAfterCommit).asRange(),
+                    text = autoCommit.originalText,
+                    newSelection = newSelection,
+                    newComposition = null,
+                )
+                val textBefore = state.content.surroundingText.textBefore
+                state = state.copy(
+                    content = state.content.copy(
+                        surroundingText = state.content.surroundingText.copy(
+                            textBefore = textBefore.dropLast(removedLength.coerceAtMost(textBefore.length)) +
+                                autoCommit.originalText,
+                        ),
+                        selection = newSelection,
+                        composition = null,
+                    ),
+                )
+                expectedContentQueue.push(state.content)
+                return
+            }
+            val textBefore = state.content.surroundingText.textBefore
+            if (textBefore.isNotEmpty() && textBefore[textBefore.length - 1] == '\n') {
+                // TODO check if there is a better solution, for now to properly support web multiline fields we
+                //  emulate KEYCODE_DEL
+                state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL)
+                expectedContentQueue.clear()
+                return
+            }
+            super.emitBackspace()
+            expectedContentQueue.push(state.content)
+        }
+
+        fun emitForwardDelete() {
+            val info = state.editor.info
+            if (info.isRawInputEditor) {
+                state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_FORWARD_DEL)
+                return
+            }
+            val textAfter = state.content.surroundingText.textAfter
+            if (textAfter.isNotEmpty() && textAfter[0] == '\n') {
+                // TODO check if there is a better solution, for now to properly support web multiline fields we
+                //  emulate KEYCODE_FORWARD_DEL
+                state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_FORWARD_DEL)
+                expectedContentQueue.clear()
+                return
+            }
+            // TODO below should be properly implemented by k3lp:
+            if (state.content.selection.isNotCollapsed()) {
+                emitBackspace()
+            } else {
+                val newSurroundingText = state.content.surroundingText.copy(
+                    textAfter = state.content.surroundingText.textAfter.let { text ->
+                        // TODO unicode
+                        if (text.isEmpty()) text else text.substring(1)
+                    },
+                )
+                state = state.copy(
+                    content = state.content.copy(
+                        surroundingText = newSurroundingText,
+                    ),
+                )
+                // TODO range selects exactly the first char after without further checks!!
+                state.editor.replaceText(
+                    range = state.content.selection.min.let { it..it },
+                    text = "",
+                    newSelection = state.content.selection,
+                    newComposition = state.content.composition,
+                )
+            }
+        }
+
+        override fun emitEnter() {
+            val info = state.editor.info
+            val isShiftPressed = false // TODO inputEventDispatcher.isPressed(KeyCode.SHIFT)
+            if (info.imeOptions.flagNoEnterAction || info.inputAttributes.flagTextMultiLine && isShiftPressed) {
+                emitEnterKey()
+            } else {
+                when (val action = info.imeOptions.action) {
+                    ImeOptions.Action.UNSPECIFIED,
+                    ImeOptions.Action.DONE,
+                    ImeOptions.Action.GO,
+                    ImeOptions.Action.NEXT,
+                    ImeOptions.Action.PREVIOUS,
+                    ImeOptions.Action.SEARCH,
+                    ImeOptions.Action.SEND -> emitEnterAction(action)
+                    else -> emitEnterKey()
+                }
+            }
+        }
+
+        fun emitEnterKey() {
+            val info = state.editor.info
+            if (info.isRawInputEditor) {
+                state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_ENTER)
+            } else {
+                //emitText(NEWLINE_SEQ)
+                // TODO evaluate if it is a good idea to always send KEYCODE_ENTER
+                state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_ENTER)
+            }
+        }
+
+        fun emitEnterAction(action: ImeOptions.Action) {
+            state.editor.performEditorAction(action)
+        }
+
+        fun emitCandidate(candidate: SuggestionCandidate) {
+            scope.launch {
+                candidate.sourceProvider?.notifySuggestionAccepted(subtypeManager.activeSubtype, candidate)
+            }
+            when (candidate) {
+                is ClipboardSuggestionCandidate -> emitClipboardItem(candidate.clipboardItem)
+                else -> emitCompletion(candidate)
+            }
+        }
+
+        fun emitClipboardItem(item: ClipboardItem?): Boolean {
+            return item != null && when (item.type) {
+                ItemType.TEXT -> {
+                    val text = item.text?.asK3String()
+                    if (text != null) {
+                        emitText(text)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                ItemType.IMAGE, ItemType.VIDEO -> {
+                    state.editor.performClipboardPasteMedia(item)
+                }
+            }.also {
+                if (prefs.clipboard.historyHideOnPaste.get()) {
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(ImeUiMode.TEXT)
+                    )
+                }
+            }
+        }
+
+        fun emitCompletion(candidate: SuggestionCandidate): Boolean {
+            val text = candidate.text.toString()
+            if (text.isEmpty() || state.editor.info.isRawInputEditor) return false
+            if (state.content.selection.isNotCollapsed()) return false
+            val cursorPos = state.content.selection.min
+            val composition = state.content.composition
+            val wordLen = composition?.let { it.end - it.start }?.takeIf { it > 0 } ?: 0
+            // No current word to replace: just insert the candidate text after the cursor (zero-length range).
+            val range = if (wordLen > 0) composition!!.asRange() else cursorPos until cursorPos
+            val replacementStart = if (wordLen > 0) composition!!.start else cursorPos
+            val newSelection = K3TextRange(replacementStart + text.length)
+            state.editor.replaceText(
+                range = range,
+                text = text,
+                newSelection = newSelection,
+                newComposition = null,
+            )
+            val textBefore = state.content.surroundingText.textBefore
+            state = state.copy(
+                content = state.content.copy(
+                    surroundingText = state.content.surroundingText.copy(
+                        textBefore = textBefore.dropLast(wordLen) + text,
+                    ),
+                    selection = newSelection,
+                    composition = null,
+                ),
+            )
+            lastAutoCommit = null
+            nlpManager.clearSuggestions()
+            expectedContentQueue.push(state.content)
+            return true
+        }
+
+        override fun switchTouchLayer(newTouchLayerId: K3LayerId) {
+            if (newTouchLayerId.isTextLayer()) {
+                super.switchTouchLayer(state.flags.inputShiftState.correspondingLayerId)
+            } else {
+                super.switchTouchLayer(newTouchLayerId)
+            }
+        }
+
+        fun cycleInputShiftState(isDoubleTap: Boolean) {
+            val shiftKeyBehavior = prefs.typing.shiftKeyBehavior.get()
+            val oldInputShiftState = state.flags.inputShiftState
+            val newInputShiftState = when (shiftKeyBehavior) {
+                ShiftKeyBehavior.CAPSLOCK_BY_DOUBLE_TAP -> when {
+                    isDoubleTap -> InputShiftState.CAPS_LOCK
+                    oldInputShiftState == InputShiftState.UNSHIFTED -> InputShiftState.SHIFTED_MANUAL
+                    else -> InputShiftState.UNSHIFTED
+                }
+                ShiftKeyBehavior.CAPSLOCK_BY_CYCLE -> when (oldInputShiftState) {
+                    InputShiftState.UNSHIFTED -> InputShiftState.SHIFTED_MANUAL
+                    InputShiftState.SHIFTED_MANUAL -> InputShiftState.CAPS_LOCK
+                    InputShiftState.SHIFTED_AUTOMATIC -> InputShiftState.UNSHIFTED
+                    InputShiftState.CAPS_LOCK -> InputShiftState.UNSHIFTED
+                }
+            }
+            state = state.copy(
+                touchLayerId = newInputShiftState.correspondingLayerId,
+                flags = state.flags.withInputShiftState(newInputShiftState),
+            )
+        }
+
+        fun revertCycleInputShiftState(
+            newTouchLayerId: K3LayerId,
+            newInputShiftState: InputShiftState,
+        ) {
+            state = state.copy(
+                touchLayerId = newTouchLayerId,
+                flags = state.flags.withInputShiftState(newInputShiftState),
+            )
+        }
+
+        fun reevaluateInputShiftState() {
+            val isPeekOngoing = false // TODO
+            if (state.flags.inputShiftState == InputShiftState.CAPS_LOCK || isPeekOngoing) return
+            val capsMode = state.content.cursorCapsMode(state.editor.info.inputAttributes)
+            val shift = prefs.typing.autoCapitalization.get()
+                && capsMode != InputAttributes.CapsMode.NONE
+                // && subtypeManager.activeSubtype.primaryLocale.supportsCapitalization
+            val inputShiftState = when {
+                shift -> InputShiftState.SHIFTED_AUTOMATIC
+                else -> InputShiftState.UNSHIFTED
+            }
+            val touchLayerId = when {
+                state.touchLayerId.isTextLayer() -> inputShiftState.correspondingLayerId
+                else -> state.touchLayerId
+            }
+            state = state.copy(
+                touchLayerId = touchLayerId,
+                flags = state.flags.withInputShiftState(inputShiftState),
+            )
+        }
+
+        override fun resetContent(newSelection: K3TextRange, newSurrounding: K3SurroundingText) {
+            super.resetContent(newSelection, newSurrounding)
+            reevaluateInputShiftState()
+        }
+
+        override fun resetContent() {
+            super.resetContent()
+            reevaluateInputShiftState()
+        }
+
+        fun handleFinishInputView() {
+            resetContent()
+            state = state.copy(editor = ImeEditor.Disconnected)
+            expectedContentQueue.clear()
+        }
+
+        override fun evaluateCompositionOf(
+            model: K3Model,
+            selection: K3TextRange,
+            surroundingText: K3SurroundingText
+        ): K3TextRange? {
+            if (selection.isNotCollapsed() || !state.flags.isComposingEnabled) {
+                return null
+            }
+            // TODO rework how we get the primary locale
+            val locale = FlorisLocale.fromTag(model.locales.getOrElse(0) { "" })
+            return breakIterators.word(locale) {
+                it.setText(surroundingText.textBefore)
+                val end = it.last()
+                val isWord = it.ruleStatus != BreakIterator.WORD_NONE
+                if (isWord) {
+                    val start = it.previous().let { pos ->
+                        // Include Emoji indicator in local composing. This is required so that emoji suggestion indicator
+                        // can be detected in the composing text.
+                        (pos - 1).takeIf { updatedPos ->
+                            surroundingText.textBefore.getOrNull(updatedPos) == EmojiSuggestionType.LEADING_COLON.prefix.first()
+                        } ?: pos
+                    }
+                    val offset = (selection.min - surroundingText.textBefore.length).coerceAtLeast(0)
+                    K3TextRange(start + offset, end + offset)
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    companion object {
+        private val NEWLINE_SEQ = "\n".asK3String()
+    }
+}
+
+enum class OperationUnit {
+    CHARACTERS,
+    WORDS;
+}
+
+enum class OperationScope {
+    BEFORE_CURSOR,
+    AFTER_CURSOR;
+}
+
+fun interface EmitInterceptor {
+    fun onEmit(value: K3StringOrDescriptor)
+}
+
+private class ExpectedContentQueue {
+    private val list = mutableListOf<K3Content>()
+
+    fun popUntilOrNull(predicate: (K3Content) -> Boolean): K3Content? {
+        while (list.isNotEmpty()) {
+            val item = list[0]
+            if (predicate(item)) return item
+            list.removeAt(0)
+        }
+        return null
+    }
+
+    fun push(item: K3Content) {
+        list.add(item)
+    }
+
+    fun clear() {
+        list.clear()
+    }
+}
+
+fun K3Content.cursorCapsMode(inputAttributes: InputAttributes): InputAttributes.CapsMode {
+    return InputAttributes.CapsMode.fromFlags(
+        TextUtils.getCapsMode(surroundingText.textBefore, surroundingText.textBefore.length, inputAttributes.raw)
+    )
+}

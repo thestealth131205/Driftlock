@@ -65,3 +65,7 @@ debug/
 target/
 **/*.rs.bk
 *.pdb
+
+# Lokale Secrets (dürfen nie ins Repo)
+DriftLock-gittoken.md
+mainserverkey.md

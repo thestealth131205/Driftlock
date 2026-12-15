@@ -20,7 +20,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.patrickgold.florisboard.benchmark"
+    namespace = "de.letheapp.driftlock.benchmark"
     compileSdk = 34
 
     compileOptions {

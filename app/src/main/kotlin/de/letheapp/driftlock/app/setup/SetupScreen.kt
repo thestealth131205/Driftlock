@@ -54,6 +54,9 @@ import de.letheapp.driftlock.app.LocalNavController
 import de.letheapp.driftlock.app.NoBackupPreferenceStore
 import de.letheapp.driftlock.app.Routes
 import de.letheapp.driftlock.app.components.LocalPreviewFieldController
+import de.letheapp.driftlock.ime.core.Subtype
+import de.letheapp.driftlock.lib.FlorisLocale
+import de.letheapp.driftlock.subtypeManager
 import de.letheapp.driftlock.lib.util.InputMethodUtils
 import de.letheapp.driftlock.lib.util.launchActivity
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -85,6 +88,7 @@ private sealed class Steps(val id: Int) {
 fun SetupScreen(hasRestoredBackup: Boolean) {
     val noBackupPrefs by NoBackupPreferenceStore
     val context = LocalContext.current
+    val subtypeManager by context.subtypeManager()
     val navController = LocalNavController.current
     val previewFieldController = LocalPreviewFieldController.current
     val scope = rememberCoroutineScope()
@@ -205,6 +209,21 @@ fun SetupScreen(hasRestoredBackup: Boolean) {
                 primaryLabel = { stringRes(R.string.setup__finish_up__finish_btn) },
                 onPrimary = {
                     scope.launch { noBackupPrefs.isImeSetUp.set(true) }
+                    if (subtypeManager.subtypes.isEmpty()) {
+                        val systemLanguage = FlorisLocale.default().language
+                        val defaultLocale = if (systemLanguage == "de") {
+                            FlorisLocale.from("de", "DE")
+                        } else {
+                            FlorisLocale.from("en", "US")
+                        }
+                        subtypeManager.addSubtype(
+                            Subtype(
+                                id = -1,
+                                primaryLocale = defaultLocale,
+                                secondaryLocales = emptyList(),
+                            ),
+                        )
+                    }
                     navController.navigate(Routes.Settings.Home) {
                         popUpTo(Routes.Setup.Screen::class) { inclusive = true }
                     }

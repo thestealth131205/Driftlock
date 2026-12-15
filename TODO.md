@@ -97,6 +97,24 @@ Vorbild aus dem vom Nutzer gezeigten Screenshot: eine Übersetzen-Symbolleiste o
 - [ ] Sprachauswahl-Liste: welche Sprachen unterstützt werden sollen (mindestens Deutsch/Englisch passend zur Autokorrektur, ggf. mehr falls das gewählte Übersetzungs-Backend mehr abdeckt).
 - [ ] Mit Nutzer klären: Soll die Übersetzen-Funktion nur für DE↔EN gelten (Konsistenz mit Autokorrektur-Scope) oder generell mehrsprachig sein?
 
+## Phase 6 — Subtype-Verwaltung fertigstellen (gefunden 2026-12-15, Nutzer-Report: "Stil hinzufügen" zeigt leeren Screen)
+
+**Root Cause:** `SubtypeEditorScreen.kt:22` ist bereits im Original-FlorisBoard-Upstream ein leerer Stub (`@Composable fun SubtypeEditorScreen(id: Long?) {} // TODO needs a full rewrite`), die eigentliche UI (Sprachauswahl, Layout-Dropdowns, Speichern/Abbrechen) steht darunter auskommentiert (Zeilen 24–481) — unfertiger Umbau von Upstream selbst, nie abgeschlossen (API-Migration `KeyboardManager`/`SubtypeManager`). Aus demselben Grund ist auch die Subtype-**Liste** in `LocalizationScreen.kt:117–149` auskommentiert, zeigt daher nie etwas an. Betrifft nicht unser Rebranding — reiner Upstream-Zustand.
+
+- [ ] `SubtypeEditorScreen.kt` neu bauen gegen die aktuellen `KeyboardManager`/`SubtypeManager`-APIs: Sprachauswahl, Layout-Auswahl (Dropdowns), Speichern legt einen echten, persistierten Subtype an (`AppPrefs` → `localization__subtypes`).
+- [ ] `LocalizationScreen.kt`-Liste reaktivieren/neu bauen, damit vorhandene Subtypes angezeigt und bearbeitet/gelöscht werden können.
+- [ ] Nach Fertigstellung verifizieren: neuer Subtype landet in `localization__subtypes`, Autokorrektur-Dictionary (2.1) lädt passend zur dort gewählten Sprache.
+
+## Phase 7 — Setup-Assistent legt automatisch einen Default-Subtype an (erledigt 2026-12-15, ungebaut/ungetestet)
+
+Bisher: `SetupScreen.kt` fragt nie nach der Tastatursprache; `localization__subtypes` startet leer (`"[]"`), daher nutzt die App nur einen nicht gespeicherten Fallback (`Subtype.DEFAULT` = en-US) und zeigt die Warnung „English/QWERTY wird benutzt".
+
+- [x] `SetupScreen.kt`, Schritt „FinishUp" (`onPrimary`): prüft jetzt `subtypeManager.subtypes.isEmpty()`, bevor zu `Routes.Settings.Home` navigiert wird.
+- [x] Falls leer: Systemsprache über `FlorisLocale.default().language` ermittelt — bei `"de"` wird `FlorisLocale.from("de", "DE")` als `primaryLocale` verwendet, sonst Fallback `FlorisLocale.from("en", "US")` (heutiges Verhalten bleibt Rückfalloption, aber jetzt tatsächlich über `subtypeManager.addSubtype()` persistiert statt nur In-Memory-Fallback über `Subtype.DEFAULT`).
+- [x] Nutzt denselben Mechanismus wie ein späterer manueller „Stil hinzufügen"-Flow: `SubtypeManager.addSubtype(Subtype(...))` (vergibt selbst eine neue `id`, prüft Duplikate, persistiert in `AppPrefs.localization.subtypes`).
+- [ ] Nicht abgedeckt (bewusst außerhalb des Umfangs): nur `de`/`en` werden unterschieden, keine Regions-/Layout-Varianten (z. B. `en-UK` vs. `en-US`) anhand der Systemsprache ausgewählt — reicht für den Autokorrektur-Scope (DE/EN), deckt sich aber nicht mit allen `subtypePresets` aus `extension.json`. Betrifft nur den automatischen Erststart-Fall; manuelles Hinzufügen weiterer/genauerer Subtypes bleibt erst nach Phase 6 möglich.
+- [ ] Noch zu verifizieren (nach Build): dass die gelbe Warnung „English/QWERTY wird benutzt" beim Erststart nicht mehr erscheint, wenn die Systemsprache de oder en ist, und dass die Autokorrektur-Dictionaries (2.1) korrekt zum neu angelegten Subtype passen.
+
 ## Offene Fragen an den Nutzer
 - Wörterbuch-Quelle für DE/EN: bestehende offene Frequenzlisten nutzen oder eigene Listen liefern?
 - Auto-Commit: klassische automatische Ersetzung bei Leertaste/Satzzeichen (mit Undo-Möglichkeit), oder zunächst nur Vorschlagsleiste zum Antippen?

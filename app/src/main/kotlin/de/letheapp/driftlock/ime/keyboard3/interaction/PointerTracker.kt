@@ -146,7 +146,7 @@ class PointerTracker(
     val trackedMultiTapSeq: StateFlow<TrackedMultiTapSeq?>
         field = MutableStateFlow(null)
 
-    private val trackedSpaceScrub: StateFlow<TrackedSpaceScrub?>
+    val trackedSpaceScrub: StateFlow<TrackedSpaceScrub?>
         field = MutableStateFlow(null)
 
     private var lastUpKeyState: LastUpKey? = null

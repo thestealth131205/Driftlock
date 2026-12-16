@@ -18,6 +18,10 @@ package de.letheapp.driftlock.ime.keyboard3.touch.drift
 
 import de.letheapp.driftlock.app.NoBackupPreferenceStore
 import dev.patrickgold.jetpref.datastore.model.PreferenceSerializer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.abs
@@ -67,6 +71,7 @@ class KeyOffsetStore(
     private val madDampingFactor: Float = 0.35f,
 ) {
     private val noBackupPrefs by NoBackupPreferenceStore
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val history = mutableMapOf<Char, MutableList<OffsetVector>>()
     private val activeOffsets = mutableMapOf<Char, OffsetVector>()
@@ -122,7 +127,7 @@ class KeyOffsetStore(
         val snapshot = KeyOffsetSnapshot(
             history = history.entries.associate { (char, samples) -> char.toString() to samples.toList() },
         )
-        noBackupPrefs.touchOffsetHistory.set(snapshot)
+        persistScope.launch { noBackupPrefs.touchOffsetHistory.set(snapshot) }
     }
 
     private fun median(values: List<Float>): Float {

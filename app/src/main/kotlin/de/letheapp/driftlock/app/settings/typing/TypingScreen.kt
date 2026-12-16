@@ -114,6 +114,10 @@ fun TypingScreen() {
                 )
             }
 
+            SegmentedListColumn(title = stringRes(R.string.pref__suggestion__autofill_service__title)) {
+                AutofillServiceSelector()
+            }
+
             SegmentedListColumn(title = stringRes(R.string.pref__correction__title)) {
                 val count = 3
                 val isAutoSpacePunctuationEnabled by prefs.correction.autoSpacePunctuation.collectAsState()

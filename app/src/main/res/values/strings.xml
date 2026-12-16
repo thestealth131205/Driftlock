@@ -494,6 +494,8 @@
     <string name="pref__suggestion__api30_inline_suggestions_enabled__label" comment="Preference title">System autofill suggestions</string>
     <string name="pref__suggestion__api30_inline_suggestions_enabled__summary" comment="Preference summary">Show inline suggestions provided by autofill services</string>
     <string name="pref__suggestion__incognito_mode__label" comment="Label of Incognito mode preference in Typing">Incognito mode</string>
+    <string name="pref__suggestion__autofill_service__title" comment="Preference group title">Autofill service</string>
+    <string name="pref__suggestion__autofill_service__summary_none" comment="Warning card shown when no autofill service is active">No autofill service is set. Tap here to choose one in system settings.</string>
     <string name="pref__correction__title" comment="Preference group title">Corrections</string>
     <string name="pref__correction__auto_correct_enabled__label" comment="Preference title">Auto-correct</string>
     <string name="pref__correction__auto_correct_enabled__summary" comment="Preference summary">Automatically replace mistyped words with the best-matching suggestion as you type</string>

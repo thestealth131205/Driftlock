@@ -122,6 +122,15 @@ Bisher: `SetupScreen.kt` fragt nie nach der Tastatursprache; `localization__subt
 - [ ] Nicht abgedeckt (bewusst außerhalb des Umfangs): nur `de`/`en` werden unterschieden, keine Regions-/Layout-Varianten (z. B. `en-UK` vs. `en-US`) anhand der Systemsprache ausgewählt — reicht für den Autokorrektur-Scope (DE/EN), deckt sich aber nicht mit allen `subtypePresets` aus `extension.json`. Betrifft nur den automatischen Erststart-Fall; manuelles Hinzufügen weiterer/genauerer Subtypes bleibt erst nach Phase 6 möglich.
 - [ ] Noch zu verifizieren (nach Build): dass die gelbe Warnung „English/QWERTY wird benutzt" beim Erststart nicht mehr erscheint, wenn die Systemsprache de oder en ist, und dass die Autokorrektur-Dictionaries (2.1) korrekt zum neu angelegten Subtype passen.
 
+## Phase 8 — Autofill-Dienst-Auswahl in den Einstellungen (beauftragt 2026-12-16, erledigt 2026-12-16)
+
+Welcher Autofill-Dienst aktiv ist (z. B. PassVault Next vs. Google) ist eine systemweite Android-Einstellung, nicht etwas, das eine Tastatur-App selbst umschalten kann — DriftLock bekommt daher einen Schnellzugriff/Status-Eintrag statt einer echten Umschaltmöglichkeit.
+
+- [x] Neue `AutofillServiceSelector()`-Komponente (`app/settings/typing/AutofillServiceSelector.kt`), nach demselben Muster wie das bestehende `SpellCheckerServiceSelector.kt`: zeigt Icon+Name+Package des aktuell aktiven Autofill-Dienstes (`AutofillManager.autofillServiceComponentName`), Warnkarte falls keiner aktiv ist. Tippen öffnet `Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE` (System-Auswahl-Dialog). Aktualisiert sich bei `ON_RESUME` (z. B. nach Rückkehr aus den Systemeinstellungen).
+- [x] Neue Sektion „Autofill service" in `TypingScreen.kt`, direkt unter „Suggestions" (dort sitzt bereits der bestehende Schalter für Inline-Autofill-Vorschläge).
+- [x] Strings `pref__suggestion__autofill_service__title`/`__summary_none` ergänzt (nur `values/strings.xml`, nicht übersetzt für andere Locales).
+- [ ] Noch zu verifizieren (nach Build): Anzeige bei PassVault Next als aktivem Dienst, Verhalten wenn gar kein Dienst gesetzt ist, Rücksprung-Aktualisierung nach Auswahl in den Systemeinstellungen.
+
 ## Offene Fragen an den Nutzer
 - Wörterbuch-Quelle für DE/EN: bestehende offene Frequenzlisten nutzen oder eigene Listen liefern?
 - Auto-Commit: klassische automatische Ersetzung bei Leertaste/Satzzeichen (mit Undo-Möglichkeit), oder zunächst nur Vorschlagsleiste zum Antippen?

@@ -17,6 +17,7 @@
 package de.letheapp.driftlock.ime.keyboard3.interaction
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,6 +44,11 @@ import de.letheapp.driftlock.ime.keyboard3.LocalImeController
 import de.letheapp.driftlock.ime.keyboard3.touch.InputShiftState
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchKey
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchKeyboard
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyRadius
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.OffsetVector
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.TouchSample
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordTouchAligner
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.representativeChar
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,11 +65,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.k3lp.lib.text.K3String
+import org.k3lp.lib.text.K3StringOrDescriptor
 import org.k3lp.model.K3Model
 import org.k3lp.model.layer.K3LayerId
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.time.Duration
+
+private const val MAX_WORD_TOUCH_SAMPLES = 48
 
 sealed interface TrackedPointer {
     val id: PointerId
@@ -151,6 +161,10 @@ class PointerTracker(
 
     private var lastUpKeyState: LastUpKey? = null
 
+    // Raw touches for the word currently being composed, used to train [de.letheapp.driftlock.ime.keyboard3
+    // .touch.drift.KeyOffsetStore] once the word is finalized, see [onWordConfirmed].
+    private val wordTouchSamples = mutableListOf<TouchSample>()
+
     suspend fun mutateLocked(action: suspend PointerTracker.() -> Unit) {
         mutationGuard.withLock { action() }
     }
@@ -169,7 +183,8 @@ class PointerTracker(
         }
 
         val downLayerId = imeController.snapshotState().touchLayerId
-        val downKey = touchKeyboard.findKey(downLayerId, down.position.normalized(size)) ?: return
+        val downKey = touchKeyboard.findKey(downLayerId, down.position.normalized(size), imeController.keyOffsetStore)
+            ?: return
 
         val timingOptions = interactionController.activeTimingOptions.value
         val keyRepeatTimeout = timingOptions.getKeyRepeatTimeout(downKey.attrs.output)
@@ -350,7 +365,9 @@ class PointerTracker(
         trackedPeekPointer.value?.takeIf { it.id == move.id }?.let { trackedPointer ->
             val distanceSq = (move.position - trackedPointer.down.position).getDistanceSquared()
             if (trackedPointer.peekLine != null || distanceSq >= peekDistanceSqMin) {
-                val newPeekKey = touchKeyboard.findKey(trackedPointer.peekLayerId, move.position.normalized(size))
+                val newPeekKey = touchKeyboard.findKey(
+                    trackedPointer.peekLayerId, move.position.normalized(size), imeController.keyOffsetStore,
+                )
                 trackedPeekPointer.value = trackedPointer.copy(
                     peekKey = newPeekKey,
                     peekLine = PeekLine(trackedPointer.down.position, move.position),
@@ -411,17 +428,18 @@ class PointerTracker(
         trackedOutputPointer.value?.takeIf { it.id == up.id }?.let { trackedPointer ->
             trackedPointer.longPress.extendedJob?.cancel()
             trackedPointer.repeatJob?.cancel()
-            imeController.updateState {
-                val output = when {
-                    trackedPointer.downKey == trackedMultiTapSeq.value?.touchKey -> null
-                    trackedPointer.longPress.shouldShowExtendedPopup() -> {
-                        trackedPointer.longPress.extendedKeys.getOrNull(trackedPointer.longPress.extendedFocusedIndex)
-                            ?.data?.output
-                    }
-                    else -> trackedPointer.downKey.attrs.output
+            val output = when {
+                trackedPointer.downKey == trackedMultiTapSeq.value?.touchKey -> null
+                trackedPointer.longPress.shouldShowExtendedPopup() -> {
+                    trackedPointer.longPress.extendedKeys.getOrNull(trackedPointer.longPress.extendedFocusedIndex)
+                        ?.data?.output
                 }
+                else -> trackedPointer.downKey.attrs.output
+            }
+            imeController.updateState {
                 output?.let { emit(it) }
             }
+            recordKeyTouchIfLetter(trackedPointer.down.position.normalized(size), output)
             trackedPeekPointer.update { it?.copy(peekMustSwitchBack = true) }
             trackedOutputPointer.value = null
             lastUpKeyState = LastUpKey(trackedPointer.downKey, up.uptimeMillis)
@@ -504,6 +522,47 @@ class PointerTracker(
         return Offset(x / size.width, y / size.height)
     }
 
+    private fun recordKeyTouchIfLetter(position: Offset, output: K3StringOrDescriptor?) {
+        val text = (output as? K3String)?.toText() ?: return
+        val char = text.singleOrNull()?.takeIf { it.isLetter() }?.lowercaseChar() ?: return
+        wordTouchSamples.add(TouchSample(position, char))
+        if (wordTouchSamples.size > MAX_WORD_TOUCH_SAMPLES) {
+            wordTouchSamples.removeAt(0)
+        }
+    }
+
+    /**
+     * Called once a word is finalized (autocorrected, committed as-typed at a word boundary, or replaced by
+     * tapping a suggestion) - see [de.letheapp.driftlock.ime.keyboard3.ImeController.wordCommitEvents]. Aligns
+     * the raw touches collected for that word against [confirmedWord] and feeds the resulting per-character
+     * deviations into [de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore].
+     */
+    fun onWordConfirmed(confirmedWord: String) {
+        if (wordTouchSamples.isEmpty()) return
+        val samples = wordTouchSamples.toList()
+        wordTouchSamples.clear()
+        val pairs = WordTouchAligner.align(samples, confirmedWord)
+        for ((sample, targetChar) in pairs) {
+            val key = findKeyForChar(targetChar) ?: continue
+            val bounds = key.hitbox
+            val radius = KeyRadius(
+                x = (bounds.width / 2f).coerceAtLeast(0.001f),
+                y = (bounds.height / 2f).coerceAtLeast(0.001f),
+            )
+            val raw = OffsetVector(
+                dx = sample.position.x - bounds.center.x,
+                dy = sample.position.y - bounds.center.y,
+            )
+            imeController.keyOffsetStore.recordSample(targetChar, raw, radius)
+        }
+    }
+
+    private fun findKeyForChar(char: Char): TouchKey? {
+        return touchKeyboard.layers.values.firstNotNullOfOrNull { layer ->
+            layer.keys.firstOrNull { it.representativeChar() == char }
+        }
+    }
+
     context(scope: CoroutineScope)
     private fun launchExtendedLongPressJob(
         longPressTimeout: Duration,
@@ -561,6 +620,12 @@ fun rememberPointerTracker(
             spaceScrubDeadZonePx,
             spaceScrubMaxDragPx,
         )
+    }
+
+    LaunchedEffect(pointerTracker) {
+        imeController.wordCommitEvents.collect { confirmedWord ->
+            pointerTracker.mutateLocked { onWordConfirmed(confirmedWord) }
+        }
     }
 
     return pointerTracker

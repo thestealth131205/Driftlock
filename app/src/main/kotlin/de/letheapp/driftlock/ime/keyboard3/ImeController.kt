@@ -5,7 +5,6 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
-import de.letheapp.driftlock.ime.text.key.KeyCode
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
@@ -42,6 +41,7 @@ import de.letheapp.driftlock.ime.keyboard3.touch.InputShiftState
 import de.letheapp.driftlock.ime.keyboard3.touch.ShiftKeyBehavior
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchModelCache
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchModelOptions
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
 import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionType
 import de.letheapp.driftlock.ime.nlp.BreakIterators
 import de.letheapp.driftlock.ime.nlp.ClipboardSuggestionCandidate
@@ -52,9 +52,13 @@ import de.letheapp.driftlock.lib.devtools.flogDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -98,6 +102,12 @@ class ImeController(
     // TODO this is a hack, see ImeEditor for the same pattern; ImeController has no Context/DI of its own
     private val nlpManager by lazy { FlorisApplication.getHack().nlpManager.value }
     private val subtypeManager by lazy { FlorisApplication.getHack().subtypeManager.value }
+    val keyOffsetStore by lazy { FlorisApplication.getHack().keyOffsetStore.value }
+
+    // Emits the word that was just finalized (autocorrected, left as-typed at a word boundary, or replaced by
+    // tapping a suggestion), so PointerTracker can retroactively align its raw per-touch samples for that word
+    // against it and feed the result into [keyOffsetStore]. See rememberPointerTracker.
+    val wordCommitEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     // Tracks the most recent autocorrect replacement so a following backspace can undo it instead of just
     // deleting one character. Cleared/consumed after a single use, see [UpdateImeStateScope.emitBackspace].
@@ -152,7 +162,10 @@ class ImeController(
 
         // TODO proper stateful compilation
         scope.launch {
-            loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value)
+            subtypeManager.activeSubtypeFlow.map { it.primaryLocale.language }.distinctUntilChanged()
+                .collectLatest { language ->
+                    loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value, language)
+                }
         }
     }
 
@@ -346,7 +359,9 @@ class ImeController(
 
         override fun emitText(value: K3String) {
             val committedText = value.toText()
-            val correction = if (isWordBoundaryText(committedText)) applyAutoCorrection() else null
+            val isBoundary = isWordBoundaryText(committedText)
+            val composingWordBeforeBoundary = if (isBoundary) currentComposingWord() else null
+            val correction = if (isBoundary) applyAutoCorrection() else null
             if (correction == null) {
                 lastAutoCommit = null
             }
@@ -361,9 +376,21 @@ class ImeController(
                     positionAfterCommit = state.content.selection.min,
                 )
             }
+            val confirmedWord = correction?.second ?: composingWordBeforeBoundary
+            if (!confirmedWord.isNullOrBlank()) {
+                wordCommitEvents.tryEmit(confirmedWord)
+            }
             if (!state.editor.info.isRawInputEditor) {
                 nlpManager.suggest(subtypeManager.activeSubtype, state.content)
             }
+        }
+
+        /** The word currently being composed, if any, read before it is cleared by a word-boundary commit. */
+        private fun currentComposingWord(): String? {
+            val composition = state.content.composition ?: return null
+            val wordLen = composition.end - composition.start
+            if (wordLen <= 0) return null
+            return state.content.surroundingText.textBefore.takeLast(wordLen)
         }
 
         /**
@@ -710,6 +737,9 @@ class ImeController(
             lastAutoCommit = null
             nlpManager.clearSuggestions()
             expectedContentQueue.push(state.content)
+            if (text.isNotBlank()) {
+                wordCommitEvents.tryEmit(text)
+            }
             return true
         }
 

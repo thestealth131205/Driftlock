@@ -22,6 +22,8 @@ import androidx.compose.ui.geometry.Size
 import de.letheapp.driftlock.ime.keyboard3.ImeActions
 import de.letheapp.driftlock.ime.keyboard3.ImeLayerIds
 import de.letheapp.driftlock.ime.keyboard3.hint.LongPressKeyHintPlacement
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.DynamicKeyResolver
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -67,7 +69,7 @@ class TouchKeyboard(
     val rowCount: Int,
     val minDeviceWidthMm: Int,
 ) {
-    fun findKey(layerId: K3LayerId, position: Offset): TouchKey? {
+    fun findKey(layerId: K3LayerId, position: Offset, offsetStore: KeyOffsetStore? = null): TouchKey? {
         val layer = if (layerId == ImeLayerIds.Caps) {
             layers[layerId] ?: layers[ImeLayerIds.Shift] ?: layers[ImeLayerIds.Base]
         } else {
@@ -76,13 +78,7 @@ class TouchKeyboard(
         if (layer == null || !NormalizedBounds.contains(position)) {
             return null
         }
-        // TODO improve runtime of this
-        for (key in layer.keys) {
-            if (key.hitbox.contains(position)) {
-                return key
-            }
-        }
-        return null
+        return DynamicKeyResolver.resolve(layer.keys, position, offsetStore)
     }
 
     companion object {

@@ -36,6 +36,7 @@ import de.letheapp.driftlock.ime.dictionary.DictionaryManager
 import de.letheapp.driftlock.ime.extension.ExtensionController
 import de.letheapp.driftlock.ime.io.AndroidStorageController
 import de.letheapp.driftlock.ime.keyboard3.ImeController
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
 import de.letheapp.driftlock.ime.media.emoji.FlorisEmojiCompat
 import de.letheapp.driftlock.ime.nlp.NlpManager
 import de.letheapp.driftlock.ime.text.gestures.GlideTypingManager
@@ -89,6 +90,7 @@ class FlorisApplication : Application() {
     val glideTypingManager = lazy { GlideTypingManager(this) }
     val nlpManager = lazy { NlpManager(this) }
     val subtypeManager = lazy { SubtypeManager(this) }
+    val keyOffsetStore = lazy { KeyOffsetStore() }
 
     override fun onCreate() {
         super.onCreate()

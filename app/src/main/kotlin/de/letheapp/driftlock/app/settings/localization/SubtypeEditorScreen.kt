@@ -16,19 +16,47 @@
 
 package de.letheapp.driftlock.app.settings.localization
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.onDispose
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Observer
+import de.letheapp.driftlock.R
+import de.letheapp.driftlock.app.LocalNavController
+import de.letheapp.driftlock.app.Routes
+import de.letheapp.driftlock.app.components.FlorisScreen
+import de.letheapp.driftlock.ime.core.Subtype
+import de.letheapp.driftlock.ime.core.SubtypeJsonConfig
+import de.letheapp.driftlock.ime.core.SubtypeNlpProviderMap
+import de.letheapp.driftlock.lib.FlorisLocale
+import de.letheapp.driftlock.subtypeManager
+import dev.patrickgold.jetpref.material.ui.JetPrefAlertDialog
+import org.florisboard.lib.compose.FlorisDropdownLikeButton
+import org.florisboard.lib.compose.stringRes
 
-@Composable
-fun SubtypeEditorScreen(id: Long?) {} // TODO needs a full rewrite
-
-/*
-private val SelectComponentName = ExtensionComponentName("00", "00")
-private val SelectNlpProviderId = SelectComponentName.toString()
-private val SelectNlpProviders = SubtypeNlpProviderMap(
-    spelling = SelectNlpProviderId,
-)
 private val SelectLocale = FlorisLocale.from("00", "00")
-private val SelectListKeys = listOf(SelectComponentName)
 
 private class SubtypeEditorState(init: Subtype?) {
     companion object {
@@ -39,11 +67,6 @@ private class SubtypeEditorState(init: Subtype?) {
                     primaryLocale = editor.primaryLocale.value,
                     secondaryLocales = editor.secondaryLocales.value,
                     nlpProviders = editor.nlpProviders.value,
-                    composer = editor.composer.value,
-                    currencySet = editor.currencySet.value,
-                    punctuationRule = editor.punctuationRule.value,
-                    popupMapping = editor.popupMapping.value,
-                    layoutMap = editor.layoutMap.value,
                 )
                 SubtypeJsonConfig.encodeToString(subtype)
             },
@@ -54,30 +77,19 @@ private class SubtypeEditorState(init: Subtype?) {
         )
     }
 
-    val id: MutableState<Long> = mutableLongStateOf(init?.id ?: -1)
+    val id: MutableState<Long> = mutableStateOf(init?.id ?: -1)
     val primaryLocale: MutableState<FlorisLocale> = mutableStateOf(init?.primaryLocale ?: SelectLocale)
     val secondaryLocales: MutableState<List<FlorisLocale>> = mutableStateOf(init?.secondaryLocales ?: listOf())
-    val nlpProviders: MutableState<SubtypeNlpProviderMap> = mutableStateOf(init?.nlpProviders ?: Subtype.DEFAULT.nlpProviders)
-    val punctuationRule: MutableState<ExtensionComponentName> = mutableStateOf(init?.punctuationRule ?: Subtype.DEFAULT.punctuationRule)
-
-    fun applySubtype(subtype: Subtype) {
-        id.value = subtype.id
-        primaryLocale.value = subtype.primaryLocale
-        secondaryLocales.value = subtype.secondaryLocales
-        nlpProviders.value = subtype.nlpProviders
-        punctuationRule.value = subtype.punctuationRule
-    }
+    val nlpProviders: MutableState<SubtypeNlpProviderMap> = mutableStateOf(init?.nlpProviders ?: SubtypeNlpProviderMap())
 
     fun toSubtype() = runCatching {
         check(primaryLocale.value != SelectLocale)
-        check(nlpProviders.value.spelling != SelectNlpProviderId)
-        check(nlpProviders.value.suggestion != SelectNlpProviderId)
-        check(punctuationRule.value != SelectComponentName)
-//        Subtype(
-//            id.value, primaryLocale.value, secondaryLocales.value, nlpProviders.value, composer.value,
-//            currencySet.value, punctuationRule.value, popupMapping.value, layoutMap.value,
-//        )
-        TODO()
+        Subtype(
+            id = id.value,
+            primaryLocale = primaryLocale.value,
+            secondaryLocales = secondaryLocales.value,
+            nlpProviders = nlpProviders.value,
+        )
     }
 }
 
@@ -90,36 +102,18 @@ fun SubtypeEditorScreen(id: Long?) = FlorisScreen {
     })
 
     val selectValue = stringRes(R.string.settings__localization__subtype_select_placeholder)
-    val selectListValues = remember(selectValue) { listOf(selectValue) }
 
-    val prefs by FlorisPreferenceStore
     val navController = LocalNavController.current
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val keyboardManager by context.keyboardManager()
     val subtypeManager by context.subtypeManager()
 
-    val displayLanguageNamesIn by prefs.localization.displayLanguageNamesIn.collectAsState()
-    val composers by keyboardManager.resources.composers.collectAsState()
-    val currencySets by keyboardManager.resources.currencySets.collectAsState()
-    val layoutExtensions by keyboardManager.resources.layouts.collectAsState()
-    val popupMappings by keyboardManager.resources.popupMappings.collectAsState()
-    val subtypePresets by keyboardManager.resources.subtypePresets.collectAsState()
-
     val subtypeEditor = rememberSaveable(saver = SubtypeEditorState.Saver) {
-        val subtype = id?.let { subtypeManager.getSubtypeById(id) }
+        val subtype = id?.let { subtypeManager.getSubtypeById(it) }
         SubtypeEditorState(subtype)
     }
     var primaryLocale by subtypeEditor.primaryLocale
-    //var secondaryLocales by subtypeEditor.secondaryLocales
-    var composer by subtypeEditor.composer
-    var currencySet by subtypeEditor.currencySet
-    var popupMapping by subtypeEditor.popupMapping
-    var layoutMap by subtypeEditor.layoutMap
-    var nlpProviders by subtypeEditor.nlpProviders
 
-    var showSubtypePresetsDialog by rememberSaveable { mutableStateOf(id == null) }
     var showSelectAsError by rememberSaveable { mutableStateOf(false) }
     var errorDialogStrId by rememberSaveable { mutableStateOf<Int?>(null) }
 
@@ -128,31 +122,10 @@ fun SubtypeEditorScreen(id: Long?) = FlorisScreen {
         ?.getLiveData<String>(SelectLocaleScreenResultLanguageTag)
     DisposableEffect(selectLocaleScreenResult, lifecycleOwner) {
         val observer = Observer<String> { languageTag ->
-            val locale = FlorisLocale.fromTag(languageTag)
-            primaryLocale = locale
-            val preset = subtypeManager.getSubtypePresetForLocale(locale)
-            popupMapping = preset?.popupMapping ?: extCorePopupMapping("default")
+            primaryLocale = FlorisLocale.fromTag(languageTag)
         }
         selectLocaleScreenResult?.observe(lifecycleOwner, observer)
         onDispose { selectLocaleScreenResult?.removeObserver(observer) }
-    }
-
-
-    @Composable
-    fun SubtypePropertyDropdown(
-        title: String,
-        layoutType: LayoutType,
-    ) {
-        SubtypeProperty(title) {
-            SubtypeLayoutDropdown(
-                layoutType = layoutType,
-                layouts = layoutExtensions[layoutType] ?: mapOf(),
-                showSelectAsError = showSelectAsError,
-                layoutMap = layoutMap,
-                onLayoutMapChanged = { layoutMap = it },
-                selectListValues = selectListValues,
-            )
-        }
     }
 
     actions {
@@ -173,25 +146,33 @@ fun SubtypeEditorScreen(id: Long?) = FlorisScreen {
     }
 
     bottomBar {
-        FlorisButtonBar {
-            ButtonBarSpacer()
-            ButtonBarTextButton(text = stringRes(R.string.action__cancel)) {
-                navController.popBackStack()
-            }
-            ButtonBarButton(text = stringRes(R.string.action__save)) {
-                subtypeEditor.toSubtype().onSuccess { subtype ->
-                    if (id == null) {
-                        if (!subtypeManager.addSubtype(subtype)) {
-                            errorDialogStrId = R.string.settings__localization__subtype_error_already_exists
-                            return@ButtonBarButton
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = { navController.popBackStack() }) {
+                    Text(stringRes(R.string.action__cancel))
+                }
+                TextButton(onClick = {
+                    subtypeEditor.toSubtype().onSuccess { subtype ->
+                        if (id == null) {
+                            if (!subtypeManager.addSubtype(subtype)) {
+                                errorDialogStrId = R.string.settings__localization__subtype_error_already_exists
+                                return@onSuccess
+                            }
+                        } else {
+                            subtypeManager.modifySubtypeWithSameId(subtype)
                         }
-                    } else {
-                        subtypeManager.modifySubtypeWithSameId(subtype)
+                        navController.popBackStack()
+                    }.onFailure {
+                        showSelectAsError = true
+                        errorDialogStrId = R.string.settings__localization__subtype_error_fields_no_value
                     }
-                    navController.popBackStack()
-                }.onFailure {
-                    showSelectAsError = true
-                    errorDialogStrId = R.string.settings__localization__subtype_error_fields_no_value
+                }) {
+                    Text(stringRes(R.string.action__save))
                 }
             }
         }
@@ -199,223 +180,14 @@ fun SubtypeEditorScreen(id: Long?) = FlorisScreen {
 
     content {
         Column(modifier = Modifier.padding(8.dp)) {
-            if (id == null) {
-                Card(modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                ) {
-                    Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                        Text(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
-                            text = stringRes(R.string.settings__localization__suggested_subtype_presets),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val systemLocales = remember {
-                            val list = mutableListOf<FlorisLocale>()
-                            val localeList = configuration.locales
-                            for (n in 0 until localeList.size()) {
-                                list.add(FlorisLocale.from(localeList.get(n)))
-                            }
-                            list
-                        }
-                        val suggestedPresets = remember(subtypePresets) {
-                            val presets = mutableListOf<SubtypePreset>()
-                            for (systemLocale in systemLocales) {
-                                subtypePresets.find { it.locale == systemLocale }?.let { presets.add(it) }
-                            }
-                            presets
-                        }
-                        if (suggestedPresets.isNotEmpty()) {
-                            for (suggestedPreset in suggestedPresets) {
-                                JetPrefListItem(
-                                    modifier = Modifier.clickable {
-                                        subtypeEditor.applySubtype(suggestedPreset.toSubtype())
-                                    },
-                                    text = when (displayLanguageNamesIn) {
-                                        DisplayLanguageNamesIn.SYSTEM_LOCALE -> suggestedPreset.locale.displayName()
-                                        DisplayLanguageNamesIn.NATIVE_LOCALE -> suggestedPreset.locale.displayName(suggestedPreset.locale)
-                                    },
-                                    secondaryText = suggestedPreset.preferred.characters.componentId,
-                                    colors = ListItemDefaults.colors(containerColor = CardDefaults.cardColors().containerColor),
-                                )
-                            }
-                        } else {
-                            Text(
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
-                                text = stringRes(R.string.settings__localization__suggested_subtype_presets_none_found),
-                            )
-                        }
-                        Button(
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp)
-                                .align(Alignment.End),
-                            onClick = { showSubtypePresetsDialog = true },
-                        ) {
-                            Text(
-                                text = stringRes(R.string.settings__localization__subtype_presets_view_all)
-                            )
-                        }
-                    }
-                }
-            }
-
             SubtypeProperty(stringRes(R.string.settings__localization__subtype_locale)) {
                 FlorisDropdownLikeButton(
-                    item = if (primaryLocale == SelectLocale) selectValue else when (displayLanguageNamesIn) {
-                        DisplayLanguageNamesIn.SYSTEM_LOCALE -> primaryLocale.displayName()
-                        DisplayLanguageNamesIn.NATIVE_LOCALE -> primaryLocale.displayName(primaryLocale)
-                    },
+                    item = if (primaryLocale == SelectLocale) selectValue else primaryLocale.displayName(),
                     isError = showSelectAsError && primaryLocale == SelectLocale,
                     onClick = {
                         navController.navigate(Routes.Settings.SelectLocale)
                     },
-                    appearance = JetPrefDropdownMenuDefaults.outlined(shape = ShapeDefaults.Small),
                 )
-            }
-            SubtypeProperty(stringRes(R.string.settings__localization__subtype_popup_mapping)) {
-                val popupMappingIds = remember(popupMappings) {
-                    SelectListKeys + popupMappings.keys
-                }
-                val popupMappingLabels = remember(popupMappings) {
-                    selectListValues + popupMappings.values.map { it.label }
-                }
-                val expanded = remember { mutableStateOf(false) }
-                val selectedIndex = popupMappingIds.indexOf(popupMapping).coerceAtLeast(0)
-                JetPrefDropdown(
-                    options = popupMappingLabels,
-                    expanded = expanded,
-                    selectedOptionIndex = selectedIndex,
-                    isError = showSelectAsError && selectedIndex == 0,
-                    onSelectOption = { popupMapping = popupMappingIds[it] },
-                    appearance = JetPrefDropdownMenuDefaults.outlined(shape = ShapeDefaults.Small),
-                )
-            }
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_characters_layout), LayoutType.CHARACTERS)
-
-            SubtypeGroupSpacer()
-
-            SubtypeProperty(stringRes(R.string.settings__localization__subtype_suggestion_provider)) {
-                // TODO: Put this map somewhere more formal (another KeyboardExtension field?)
-                //  optionally use a string resource below
-                val nlpProviderMappings = mapOf(
-                    LatinLanguageProvider.ProviderId to "Latin",
-                    HanShapeBasedLanguageProvider.ProviderId to "Chinese shape-based"
-                )
-
-                val nlpProviderMappingIds = remember(nlpProviderMappings) {
-                    listOf(SelectNlpProviderId) + nlpProviderMappings.keys
-                }
-                val nlpProviderMappingLabels = remember(nlpProviderMappings) {
-                    selectListValues + nlpProviderMappings.values.map { it }
-                }
-                val expanded = remember { mutableStateOf(false) }
-                val selectedIndex = nlpProviderMappingIds.indexOf(nlpProviders.suggestion).coerceAtLeast(0)
-                JetPrefDropdown(
-                    options = nlpProviderMappingLabels,
-                    expanded = expanded,
-                    selectedOptionIndex = selectedIndex,
-                    isError = showSelectAsError && selectedIndex == 0,
-                    onSelectOption = { nlpProviders = SubtypeNlpProviderMap(
-                        suggestion = nlpProviderMappingIds[it],
-                        spelling = nlpProviderMappingIds[it]
-                    ) },
-                    appearance = JetPrefDropdownMenuDefaults.outlined(shape = ShapeDefaults.Small),
-                )
-            }
-
-            SubtypeGroupSpacer()
-
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_symbols_layout), LayoutType.SYMBOLS)
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_symbols2_layout), LayoutType.SYMBOLS2)
-
-            SubtypeProperty(stringRes(R.string.settings__localization__subtype_composer)) {
-                val composerIds = remember(composers) {
-                    SelectListKeys + composers.keys
-                }
-                val composerNames = remember(composers) {
-                    selectListValues + composers.values.map { it.label }
-                }
-                val expanded = remember { mutableStateOf(false) }
-                JetPrefDropdown(
-                    options = composerNames,
-                    expanded = expanded,
-                    selectedOptionIndex = composerIds.indexOf(composer).coerceAtLeast(0),
-                    isError = showSelectAsError && composer == SelectComponentName,
-                    onSelectOption = { composer = composerIds[it] },
-                    appearance = JetPrefDropdownMenuDefaults.outlined(shape = ShapeDefaults.Small),
-                )
-            }
-            SubtypeProperty(stringRes(R.string.settings__localization__subtype_currency_set)) {
-                val currencySetIds = remember(currencySets) {
-                    SelectListKeys + currencySets.keys
-                }
-                val currencySetNames = remember(currencySets) {
-                    selectListValues + currencySets.values.map { it.label }
-                }
-                val expanded = remember { mutableStateOf(false) }
-                JetPrefDropdown(
-                    options = currencySetNames,
-                    expanded = expanded,
-                    selectedOptionIndex = currencySetIds.indexOf(currencySet).coerceAtLeast(0),
-                    isError = showSelectAsError && currencySet == SelectComponentName,
-                    onSelectOption = { currencySet = currencySetIds[it] },
-                    appearance = JetPrefDropdownMenuDefaults.outlined(shape = ShapeDefaults.Small),
-                )
-            }
-
-            SubtypeGroupSpacer()
-
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_numeric_layout), LayoutType.NUMERIC)
-
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_numeric_advanced_layout), LayoutType.NUMERIC_ADVANCED)
-
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_numeric_row_layout), LayoutType.NUMERIC_ROW)
-
-            SubtypeGroupSpacer()
-
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_phone_layout), LayoutType.PHONE)
-
-            SubtypePropertyDropdown(stringRes(R.string.settings__localization__subtype_phone2_layout), LayoutType.PHONE2)
-        }
-
-        if (showSubtypePresetsDialog) {
-            JetPrefAlertDialog(
-                title = stringRes(R.string.settings__localization__subtype_presets),
-                dismissLabel = stringRes(android.R.string.cancel),
-                scrollModifier = Modifier,
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                onDismiss = {
-                    showSubtypePresetsDialog = false
-                },
-            ) {
-                Column {
-                    HorizontalDivider()
-                    val lazyListState = rememberLazyListState()
-                    LazyColumn(
-                        modifier = Modifier
-                            .florisScrollbar(lazyListState, isVertical = true).weight(1f),
-                        state = lazyListState,
-                    ) {
-                        items(subtypePresets) { subtypePreset ->
-                            JetPrefListItem(
-                                modifier = Modifier.clickable {
-                                    subtypeEditor.applySubtype(subtypePreset.toSubtype())
-                                    showSubtypePresetsDialog = false
-                                },
-                                text = when (displayLanguageNamesIn) {
-                                    DisplayLanguageNamesIn.SYSTEM_LOCALE -> subtypePreset.locale.displayName()
-                                    DisplayLanguageNamesIn.NATIVE_LOCALE -> subtypePreset.locale.displayName(subtypePreset.locale)
-                                },
-                                secondaryText = subtypePreset.preferred.characters.componentId,
-                                colors = ListItemDefaults.colors(containerColor = AlertDialogDefaults.containerColor),
-                            )
-                        }
-                    }
-                    HorizontalDivider()
-                }
             }
         }
 
@@ -447,35 +219,3 @@ private fun SubtypeProperty(text: String, content: @Composable () -> Unit) {
         content()
     }
 }
-
-@Composable
-private fun SubtypeLayoutDropdown(
-    layoutType: LayoutType,
-    layouts: Map<ExtensionComponentName, LayoutArrangementComponent>,
-    showSelectAsError: Boolean,
-    layoutMap: SubtypeLayoutMap,
-    onLayoutMapChanged: (SubtypeLayoutMap) -> Unit,
-    selectListValues: List<String>,
-) {
-    val layoutIds = remember(layouts) { SelectListKeys + layouts.keys.toList() }
-    val layoutLabels = remember(layouts) { selectListValues + layouts.values.map { it.label } }
-    val layoutId = remember(layoutMap) { layoutMap[layoutType] }
-    val expanded = remember { mutableStateOf(false) }
-    val selectedIndex = layoutIds.indexOf(layoutId).coerceAtLeast(0)
-    JetPrefDropdown(
-        options = layoutLabels,
-        expanded = expanded,
-        selectedOptionIndex = selectedIndex,
-        isError = showSelectAsError && selectedIndex == 0,
-        onSelectOption = { onLayoutMapChanged(layoutMap.copy(layoutType = layoutType, componentName = layoutIds[it])!!) },
-        appearance = JetPrefDropdownMenuDefaults.outlined(shape = ShapeDefaults.Small),
-    )
-}
-
-@Composable
-private fun SubtypeGroupSpacer() {
-    Spacer(modifier = Modifier
-        .fillMaxWidth()
-        .height(32.dp))
-}
- */

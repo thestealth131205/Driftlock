@@ -16,12 +16,16 @@
 
 package de.letheapp.driftlock.app.settings.localization
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -42,11 +46,13 @@ import de.letheapp.driftlock.ime.core.DisplayLanguageNamesIn
 import de.letheapp.driftlock.ime.core.Subtype
 import de.letheapp.driftlock.app.components.FlorisScreen
 import de.letheapp.driftlock.subtypeManager
+import dev.patrickgold.jetpref.datastore.model.collectAsState
 import dev.patrickgold.jetpref.datastore.ui.ListPreference
 import dev.patrickgold.jetpref.datastore.ui.Preference
 import dev.patrickgold.jetpref.datastore.ui.PreferenceGroup
 import dev.patrickgold.jetpref.datastore.ui.SwitchPreference
 import dev.patrickgold.jetpref.material.ui.JetPrefAlertDialog
+import dev.patrickgold.jetpref.material.ui.JetPrefListItem
 import kotlinx.serialization.json.Json
 import org.florisboard.lib.compose.FlorisWarningCard
 import org.florisboard.lib.compose.stringRes
@@ -114,39 +120,19 @@ fun LocalizationScreen() = FlorisScreen {
                     text = stringRes(R.string.settings__localization__subtype_no_subtypes_configured_warning),
                 )
             } else {
-                /*
-                val currencySets by keyboardManager.resources.currencySets.collectAsState()
-                val layouts by keyboardManager.resources.layouts.collectAsState()
                 val displayLanguageNamesIn by prefs.localization.displayLanguageNamesIn.collectAsState()
                 for (subtype in subtypes) {
-                    val cMeta = layouts[LayoutType.CHARACTERS]?.get(subtype.layoutMap.characters)
-                    val sMeta = layouts[LayoutType.SYMBOLS]?.get(subtype.layoutMap.symbols)
-                    val currMeta = currencySets[subtype.currencySet]
-                    val summary = stringRes(
-                        id = R.string.settings__localization__subtype_summary,
-                        "characters_name" to (cMeta?.label ?: "null"),
-                        "symbols_name" to (sMeta?.label ?: "null"),
-                        "currency_set_name" to (currMeta?.label ?: "null"),
-                    )
-                    Preference(
-                        title = when (displayLanguageNamesIn) {
-                            DisplayLanguageNamesIn.SYSTEM_LOCALE -> subtype.primaryLocale.displayName()
-                            DisplayLanguageNamesIn.NATIVE_LOCALE -> subtype.primaryLocale.displayName(subtype.primaryLocale)
+                    SubtypeListItem(
+                        subtype = subtype,
+                        displayLanguageNamesIn = displayLanguageNamesIn,
+                        onClick = {
+                            navController.navigate(Routes.Settings.SubtypeEdit(subtype.id))
                         },
-                        summary = summary,
-                        modifier = Modifier.combinedClickable(
-                            onClick = {
-                                navController.navigate(
-                                    Routes.Settings.SubtypeEdit(subtype.id)
-                                )
-                            },
-                            onLongClick = {
-                                chosenSubtypeToDelete = subtype
-                            },
-                        )
+                        onLongClick = {
+                            chosenSubtypeToDelete = subtype
+                        },
                     )
                 }
-                 */
             }
         }
     }
@@ -162,6 +148,28 @@ fun LocalizationScreen() = FlorisScreen {
         }
     )
 
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SubtypeListItem(
+    subtype: Subtype,
+    displayLanguageNamesIn: DisplayLanguageNamesIn,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    JetPrefListItem(
+        modifier = Modifier.combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+        ),
+        text = when (displayLanguageNamesIn) {
+            DisplayLanguageNamesIn.SYSTEM_LOCALE -> subtype.primaryLocale.displayName()
+            DisplayLanguageNamesIn.NATIVE_LOCALE -> subtype.primaryLocale.displayName(subtype.primaryLocale)
+        },
+        secondaryText = subtype.primaryLocale.languageTag(),
+        colors = ListItemDefaults.colors(containerColor = CardDefaults.cardColors().containerColor),
+    )
 }
 
 @Composable

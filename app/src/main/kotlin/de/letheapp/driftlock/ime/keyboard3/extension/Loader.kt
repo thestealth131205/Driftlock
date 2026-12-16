@@ -35,9 +35,14 @@ import org.k3lp.model.compileToModel
 
 private val SCOPE_FOUNDATION = K3Descriptor("fl", "ext", "org.florisboard.k3.foundation")
 
+private val SUPPORTED_LAYOUTS_BY_LANGUAGE = mapOf(
+    "de" to "keyboard/qwertz.xml",
+    "en" to "keyboard/qwerty.xml",
+)
+
 // TODO this is just a placeholder testing code, must be replaced by proper logic & extension-aware logic
 @OptIn(WillRequireMigrationToRichErrors::class)
-suspend fun loadFoundationKeyboard(imeController: ImeController, storage: Storage) {
+suspend fun loadFoundationKeyboard(imeController: ImeController, storage: Storage, language: String = "en") {
     suspend fun loadAssetFile(path: String): TextSourceFile {
         val xml = withContext(Dispatchers.IO) {
             val ref = FlorisRef.assets("extensions/org.florisboard.k3.foundation/$path")
@@ -58,7 +63,8 @@ suspend fun loadFoundationKeyboard(imeController: ImeController, storage: Storag
         displays = listOf("flex://org.florisboard.k3.foundation/displays-implied.xml"),
         keys = listOf("flex://org.florisboard.k3.foundation/keys-implied.xml"),
     )
-    val file = loadAssetFile("keyboard/qwertz.xml")
+    val layoutPath = SUPPORTED_LAYOUTS_BY_LANGUAGE[language] ?: SUPPORTED_LAYOUTS_BY_LANGUAGE.getValue("en")
+    val file = loadAssetFile(layoutPath)
     val result = file.compileToModel(importResolver, impliedImports)
     for (report in result.reports) {
         flogError { report.cause?.stackTraceToString() ?: "" }

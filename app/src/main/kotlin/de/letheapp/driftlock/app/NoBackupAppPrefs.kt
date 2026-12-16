@@ -16,6 +16,7 @@
 
 package de.letheapp.driftlock.app
 
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetSnapshot
 import de.letheapp.driftlock.lib.util.VersionName
 import dev.patrickgold.jetpref.datastore.annotations.Preferences
 import dev.patrickgold.jetpref.datastore.jetprefDataStoreOf
@@ -54,5 +55,14 @@ abstract class NoBackupPreferenceModel : PreferenceModel() {
     val notificationPermissionScreenSeen = boolean(
         key = "internal__notification_permission_screen_seen",
         default = false,
+    )
+
+    // Per-character touch drift calibration, see de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore.
+    // Device-local by design, since the calibration is tied to one user's finger/device and shouldn't travel
+    // with a backup/restore onto a different device.
+    val touchOffsetHistory = custom(
+        key = "internal__touch_offset_history",
+        default = KeyOffsetSnapshot.Empty,
+        serializer = KeyOffsetSnapshot.Serializer,
     )
 }

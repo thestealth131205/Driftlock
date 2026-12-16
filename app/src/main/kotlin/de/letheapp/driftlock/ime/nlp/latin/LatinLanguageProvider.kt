@@ -46,8 +46,22 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
 
     private val appContext by context.appContext()
 
-    // One word->score map per supported dictionary locale (e.g. "de", "en"), loaded on demand.
-    private val dictionaries = guardedByLock { mutableMapOf<String, Map<String, Int>>() }
+    /**
+     * A loaded dictionary plus two indexes built once at load time (not on every keystroke) so
+     * [findClosestWords] doesn't need to scan all ~30k words on every suggestion lookup:
+     * - [sortedEntries]: alphabetically sorted, so prefix/word-completion matches can be found via binary
+     *   search instead of a linear `startsWith` scan.
+     * - [byLength]: bucketed by word length, so typo-correction (Levenshtein) only runs against words whose
+     *   length is actually within the edit-distance budget, instead of every word in the dictionary.
+     */
+    private data class LoadedDictionary(
+        val words: Map<String, Int>,
+        val sortedEntries: List<Pair<String, Int>>,
+        val byLength: Map<Int, List<Pair<String, Int>>>,
+    )
+
+    // One dictionary per supported locale (e.g. "de", "en"), loaded on demand.
+    private val dictionaries = guardedByLock { mutableMapOf<String, LoadedDictionary>() }
     private val wordDataSerializer = MapSerializer(String.serializer(), Int.serializer())
 
     override val providerId = ProviderId
@@ -67,16 +81,22 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         }
     }
 
-    private suspend fun loadDictionary(language: String): Map<String, Int> {
+    private suspend fun loadDictionary(language: String): LoadedDictionary {
         return dictionaries.withLock { dictionaries ->
             dictionaries.getOrPut(language) {
                 val rawData = appContext.assets.readText("ime/dict/$language.json")
-                Json.decodeFromString(wordDataSerializer, rawData)
+                val words: Map<String, Int> = Json.decodeFromString(wordDataSerializer, rawData)
+                val sortedEntries = words.entries.map { it.key to it.value }.sortedBy { it.first }
+                LoadedDictionary(
+                    words = words,
+                    sortedEntries = sortedEntries,
+                    byLength = sortedEntries.groupBy { it.first.length },
+                )
             }
         }
     }
 
-    private suspend fun dictionaryFor(subtype: Subtype): Map<String, Int> {
+    private suspend fun dictionaryFor(subtype: Subtype): LoadedDictionary {
         return loadDictionary(dictionaryLanguageFor(subtype.primaryLocale))
     }
 
@@ -101,7 +121,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             return SpellingResult.validWord()
         }
         val dictionary = dictionaryFor(subtype)
-        if (dictionary.containsKey(lowerWord)) {
+        if (dictionary.words.containsKey(lowerWord)) {
             return SpellingResult.validWord()
         }
         val corrections = findClosestWords(lowerWord, dictionary, maxSuggestionCount)
@@ -126,7 +146,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         }
         val lowerWord = word.lowercase()
         val dictionary = dictionaryFor(subtype)
-        val isKnownWord = dictionary.containsKey(lowerWord)
+        val isKnownWord = dictionary.words.containsKey(lowerWord)
         val matches = findClosestWords(lowerWord, dictionary, maxCandidateCount)
         if (matches.isEmpty()) {
             return emptyList()
@@ -159,8 +179,13 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
      * Word completions (dictionary word starts with [word]) are treated as a perfect match (distance 0), since the
      * user simply hasn't finished typing yet. Real typo corrections are found via Levenshtein edit distance, scaled
      * to the length of the queried word so short words aren't over-corrected and long words tolerate more typos.
+     *
+     * Runs against [dictionary]'s precomputed indexes instead of a full linear scan: completions are found via
+     * binary search over the alphabetically sorted word list, and typo candidates are limited to the
+     * length-bucketed words that could possibly be within [maxDistance] - both of which make this cheap enough
+     * to run on every keystroke against a dictionary of tens of thousands of words.
      */
-    private fun findClosestWords(word: String, dictionary: Map<String, Int>, limit: Int): List<WordMatch> {
+    private fun findClosestWords(word: String, dictionary: LoadedDictionary, limit: Int): List<WordMatch> {
         if (limit <= 0) {
             return emptyList()
         }
@@ -169,17 +194,31 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             word.length <= 6 -> 2
             else -> 3
         }
-        return dictionary.entries.asSequence()
-            .mapNotNull { (candidate, frequency) ->
-                if (abs(candidate.length - word.length) > maxDistance && !candidate.startsWith(word)) {
-                    return@mapNotNull null
+        val results = mutableListOf<WordMatch>()
+
+        // Word completions: all dictionary words starting with `word` are a contiguous range in sorted order.
+        val sorted = dictionary.sortedEntries
+        var index = sorted.binarySearch { it.first.compareTo(word) }
+        if (index < 0) index = -(index + 1)
+        while (index < sorted.size && sorted[index].first.startsWith(word)) {
+            val (candidate, frequency) = sorted[index]
+            results += WordMatch(candidate, 0, maxDistance, frequency)
+            index++
+        }
+
+        // Typo corrections: only words whose length is within the edit-distance budget can possibly match.
+        for (length in (word.length - maxDistance)..(word.length + maxDistance)) {
+            val bucket = dictionary.byLength[length] ?: continue
+            for ((candidate, frequency) in bucket) {
+                if (candidate.startsWith(word)) continue // already covered by the completion pass above
+                val distance = levenshteinDistance(word, candidate, maxDistance)
+                if (distance in 0..maxDistance) {
+                    results += WordMatch(candidate, distance, maxDistance, frequency)
                 }
-                val distance = if (candidate.startsWith(word)) 0 else levenshteinDistance(word, candidate, maxDistance)
-                if (distance < 0 || distance > maxDistance) null else WordMatch(candidate, distance, maxDistance, frequency)
             }
-            .sortedWith(compareBy({ it.distance }, { -it.frequency }))
-            .take(limit)
-            .toList()
+        }
+
+        return results.sortedWith(compareBy({ it.distance }, { -it.frequency })).take(limit)
     }
 
     /**
@@ -239,11 +278,11 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     }
 
     override suspend fun getListOfWords(subtype: Subtype): List<String> {
-        return dictionaryFor(subtype).keys.toList()
+        return dictionaryFor(subtype).words.keys.toList()
     }
 
     override suspend fun getFrequencyForWord(subtype: Subtype, word: String): Double {
-        return dictionaryFor(subtype).getOrDefault(word, 0) / 255.0
+        return dictionaryFor(subtype).words.getOrDefault(word, 0) / 255.0
     }
 
     override suspend fun destroy() {

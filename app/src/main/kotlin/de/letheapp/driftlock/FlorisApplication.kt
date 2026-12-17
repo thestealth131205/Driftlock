@@ -37,8 +37,10 @@ import de.letheapp.driftlock.ime.extension.ExtensionController
 import de.letheapp.driftlock.ime.io.AndroidStorageController
 import de.letheapp.driftlock.ime.keyboard3.ImeController
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordCalibrationSession
 import de.letheapp.driftlock.ime.media.emoji.FlorisEmojiCompat
 import de.letheapp.driftlock.ime.nlp.NlpManager
+import de.letheapp.driftlock.ime.nlp.history.UrlEmailHistoryStore
 import de.letheapp.driftlock.ime.text.gestures.GlideTypingManager
 import de.letheapp.driftlock.ime.theme.SystemThemeMode
 import de.letheapp.driftlock.ime.theme.ThemeController
@@ -91,6 +93,8 @@ class FlorisApplication : Application() {
     val nlpManager = lazy { NlpManager(this) }
     val subtypeManager = lazy { SubtypeManager(this) }
     val keyOffsetStore = lazy { KeyOffsetStore() }
+    val wordCalibrationSession = lazy { WordCalibrationSession() }
+    val urlEmailHistoryStore = lazy { UrlEmailHistoryStore() }
 
     override fun onCreate() {
         super.onCreate()
@@ -201,3 +205,5 @@ fun Context.glideTypingManager() = this.inferFlorisApplication().glideTypingMana
 fun Context.nlpManager() = this.inferFlorisApplication().nlpManager
 
 fun Context.subtypeManager() = this.inferFlorisApplication().subtypeManager
+
+fun Context.urlEmailHistoryStore() = this.inferFlorisApplication().urlEmailHistoryStore

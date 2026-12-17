@@ -8,6 +8,10 @@
     <!-- Permission needed to create notifications on devices running Android 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
+    <!-- Permission needed for contact-based suggestions (names/phone numbers/emails), only requested if the
+          user explicitly opts in under Settings -> Typing -> Contact suggestions -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+
     <!-- Android 11+ only: Define that DriftLock requests to see all apps that
           ship with an IME or Spell Check service. This is used to guide the user
           in the Settings Ui why DriftLock may not be working.

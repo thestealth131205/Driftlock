@@ -496,6 +496,34 @@
     <string name="pref__suggestion__incognito_mode__label" comment="Label of Incognito mode preference in Typing">Incognito mode</string>
     <string name="pref__suggestion__autofill_service__title" comment="Preference group title">Autofill service</string>
     <string name="pref__suggestion__autofill_service__summary_none" comment="Warning card shown when no autofill service is active">No autofill service is set. Tap here to choose one in system settings.</string>
+    <string name="pref__suggestion__url_email_history__title" comment="Preference group title">URL/email history</string>
+    <string name="pref__suggestion__url_email_history_enabled__label" comment="Preference title">Suggest typed URLs and emails</string>
+    <string name="pref__suggestion__url_email_history_enabled__summary" comment="Preference summary">Remembers web addresses and email addresses you fully type, and suggests them again in matching fields</string>
+    <string name="pref__suggestion__url_email_history_clear__label" comment="Preference title">Clear URL/email history</string>
+    <string name="pref__suggestion__contact_suggestions__title" comment="Preference group title">Contact suggestions</string>
+    <string name="pref__suggestion__contact_suggestions_enabled__label" comment="Preference title">Suggest from contacts</string>
+    <string name="pref__suggestion__contact_suggestions_enabled__summary" comment="Preference summary">Suggests names in text fields, and phone numbers/emails in matching fields, from your contacts. Requires contacts permission.</string>
+    <string name="pref__drift__title" comment="Preference group title">Drift compensation</string>
+    <string name="pref__drift__entry__label" comment="Preference title, navigates to the drift compensation screen">Drift compensation</string>
+    <string name="pref__drift__entry__summary" comment="Preference summary">Learns where you actually tend to touch each key and nudges hit-testing towards it</string>
+    <string name="settings__drift__title" comment="Screen title">Drift compensation</string>
+    <string name="settings__drift__explanation" comment="Explanation shown at the top of the drift compensation screen">DriftLock quietly learns where your fingers actually land on each key and shifts key recognition to match, without moving the visible layout. The calibration below resets or speeds up that learning.</string>
+    <string name="settings__drift__reset__label" comment="Preference title">Reset calibration</string>
+    <string name="settings__drift__reset__summary" comment="Preference summary">Forgets everything learned so far about your touch pattern</string>
+    <string name="settings__drift__reset__confirm_title" comment="Confirmation dialog title">Reset calibration?</string>
+    <string name="settings__drift__reset__confirm_message" comment="Confirmation dialog message">This forgets everything DriftLock has learned about where you actually touch each key. This cannot be undone.</string>
+    <string name="settings__drift__train__label" comment="Preference title">Train</string>
+    <string name="settings__drift__train__summary" comment="Preference summary">Retype a short text to quickly calibrate your touch pattern</string>
+    <string name="settings__drift__train__title" comment="Screen title">Train drift compensation</string>
+    <string name="settings__drift__train__instructions" comment="Instructions shown above the sentence to retype">Type the text below exactly as shown, using this keyboard:</string>
+    <string name="settings__drift__train__input_placeholder" comment="Text field placeholder">Type here…</string>
+    <string name="settings__drift__train__save_btn" comment="Button to finish training">Save</string>
+    <string name="settings__drift__train__progress" comment="Shows how many words are left to retype, {remaining} = remaining word count">{remaining} word(s) left</string>
+    <string name="settings__drift__train__done" comment="Shown once all words of the training sentence have been retyped">All done — your touch pattern has been updated.</string>
+    <string name="setup__drift_train__intro_title" comment="Dialog title shown once, right after setup, before the training screen opens">One more thing</string>
+    <string name="setup__drift_train__intro_message" comment="Dialog message explaining the drift training screen that opens next, shown once right after setup">{app_name} can learn where your fingers actually land on each key and adjust key recognition to match. Retype the short text on the next screen to get it started — you can always redo or reset this later in Typing settings.</string>
+    <string name="setup__drift_train__intro_continue_btn" comment="Dialog confirm button">Continue</string>
+    <string name="setup__drift_train__skip_btn" comment="Button to skip the drift training screen shown right after setup">Skip</string>
     <string name="pref__correction__title" comment="Preference group title">Corrections</string>
     <string name="pref__correction__auto_correct_enabled__label" comment="Preference title">Auto-correct</string>
     <string name="pref__correction__auto_correct_enabled__summary" comment="Preference summary">Automatically replace mistyped words with the best-matching suggestion as you type</string>

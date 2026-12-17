@@ -131,6 +131,42 @@ Welcher Autofill-Dienst aktiv ist (z. B. PassVault Next vs. Google) ist eine sys
 - [x] Strings `pref__suggestion__autofill_service__title`/`__summary_none` ergänzt (nur `values/strings.xml`, nicht übersetzt für andere Locales).
 - [ ] Noch zu verifizieren (nach Build): Anzeige bei PassVault Next als aktivem Dienst, Verhalten wenn gar kein Dienst gesetzt ist, Rücksprung-Aktualisierung nach Auswahl in den Systemeinstellungen.
 
+## Phase 9 — Gelernte URLs/E-Mail-Adressen + Kontakt-Vorschläge (abgeschlossen, 2026-12-18)
+
+Zwei getrennte Vorhaben, beide als neue Vorschlagsquellen zusätzlich zum bestehenden `LatinLanguageProvider` (DE/EN-Wörterbuch, Phase 2):
+
+**9a — Eigene Eingabehistorie für URLs/E-Mails — umgesetzt:**
+- [x] `UrlEmailHistoryStore` (`ime/nlp/history/UrlEmailHistoryStore.kt`), gleiches No-Backup-DataStore-Muster wie `KeyOffsetStore` (Phase 1): `UrlEmailHistorySnapshot` + `PreferenceSerializer`, neuer Eintrag `NoBackupAppPrefs.urlEmailHistory`, global registriert in `FlorisApplication.urlEmailHistoryStore` (lazy, analog `keyOffsetStore`).
+- [x] Erkennung über die bereits vorhandene `NetworkUtils.isUrl()`/`isEmailAddress()` (bisher nur für Clipboard-Vorschläge genutzt), an beiden bestehenden Wort-Commit-Stellen in `ImeController.kt` (`emitText()`-Wortgrenze und `emitCompletion()`-Vorschlag-Tap) — Speicherung erfolgt feldtyp-unabhängig (jede vollständig getippte URL/E-Mail wird gemerkt, unabhängig vom aktuellen Feld).
+- [x] Neuer `NlpManager.UrlEmailHistorySuggestionProvider` (gleiches `SuggestionProvider`-Interface, analog `ClipboardSuggestionProvider`), in `suggest()` zusätzlich zu Emoji/Wörterbuch eingemischt. **Vorschlagen** (anders als Speichern) ist auf Felder beschränkt, die laut `InputAttributes.Variation` tatsächlich eine URL oder E-Mail-Adresse erwarten (`URI`/`EMAIL_ADDRESS`/`WEB_EMAIL_ADDRESS`) — verhindert, dass ein halb getipptes normales Wort zufällig eine gespeicherte Adresse anstößt. Mindestens 3 Zeichen Präfix nötig.
+- [x] Deckelung auf 200 Einträge (LRU, älteste fliegt raus), kein Auto-Commit (`isEligibleForAutoCommit = false` — nur Vorschlag, kein automatisches Ersetzen).
+- [x] Settings: neue Sektion „URL/email history" in `TypingScreen.kt` mit Ein/Aus-Schalter (`prefs.suggestion.urlEmailHistoryEnabled`, Default an) + „Clear URL/email history"-Aktionspreference (ruft `store.clear()` direkt auf, ohne Bestätigungsdialog).
+- [x] Feldtyp-Einschränkung gelockert: zusätzlich zur `Variation`-Prüfung wird jetzt auch vorgeschlagen, wenn der bereits getippte Präfix selbst wie eine URL/E-Mail aussieht (`@`, `http://`, `https://`, `www.`) — Apps, die `TYPE_TEXT_VARIATION_URI`/`EMAIL_ADDRESS` nicht korrekt setzen, bekommen so trotzdem Vorschläge.
+- [ ] Noch nicht gebaut/getestet (Build auf Anweisung ausstehend).
+
+**9b — Kontakt-Vorschläge (Name/Telefonnummer/E-Mail), nur mit Erlaubnis — umgesetzt:**
+- [x] `android.permission.READ_CONTACTS` in `AndroidManifest.xml` deklariert; wird erst angefragt, wenn der Nutzer den neuen Schalter „Suggest from contacts" unter Typing-Einstellungen einschaltet (`TypingScreen.kt`, `rememberLauncherForActivityResult` + `LaunchedEffect` auf die Preference — Ablehnung schaltet die Preference automatisch wieder aus).
+- [x] Neuer `NlpManager.ContactSuggestionProvider` (gleiches `SuggestionProvider`-Interface, analog zu `UrlEmailHistorySuggestionProvider`/`ClipboardSuggestionProvider`), fragt bei jedem Aufruf `ContextCompat.checkSelfPermission` erneut ab (kein gecachter Zustand, da die Berechtigung jederzeit in den Systemeinstellungen widerrufen werden kann).
+- [x] Feldtyp-Bindung wie festgelegt: `ContactsContract.CommonDataKinds.Phone` nur wenn `InputAttributes.Type.PHONE`, `CommonDataKinds.Email` nur bei `Variation.EMAIL_ADDRESS`/`WEB_EMAIL_ADDRESS`, sonst `Contacts.DISPLAY_NAME_PRIMARY`-Namenssuche (per SQL-`LIKE`-Präfix, parametrisiert über `selectionArgs`). Mindestens 2 Zeichen Präfix.
+- [x] Settings: neue Sektion „Contact suggestions" mit einem einzelnen Schalter (`prefs.suggestion.contactSuggestionsEnabled`, Default aus — echtes Opt-in).
+- [x] Performance-Fix: `ContentResolver.query()` lief vorher bei jedem Tastendruck neu (voller Tabellen-Scan für Telefonnummern/E-Mails). Jetzt wird die jeweilige Spalte (Telefonnummern/E-Mails/Namen) einmalig geladen und 5 Minuten lang im Speicher gecacht (`cachedPhoneNumbers`/`cachedEmails`/`cachedNames` in `NlpManager.ContactSuggestionProvider`), Präfix-Filterung läuft danach rein in-memory statt per DB-Zugriff.
+- [ ] Noch nicht gebaut/getestet (Build auf Anweisung ausstehend).
+
+## Phase 10 — Compose-Puffer-Fix + guided Drift-Kalibrierung (beauftragt/umgesetzt 2026-12-18, ungebaut/ungetestet)
+
+**10a — k3lp-Compose-Puffer-Fix:** siehe `withReplacedTextBefore()` in `ImeController.kt` (bereits in früherer Session umgesetzt, hier nur zur Vollständigkeit erwähnt) — behebt den Rücksprung-Bug, bei dem ein per Vorschlag ersetztes Wort beim nächsten Tastendruck wieder zum ursprünglich getippten Wort zurückwechselte, weil k3lps interner `inputContext`-Puffer nicht mit ersetzt wurde.
+
+**10b — Substitutions-Frage geklärt:** Ja — tippt man z. B. „direlt" und wählt „direkt" aus der Vorschlagsliste, matcht `WordTouchAligner` die Positionen 1:1 (inkl. der Substitution l→k) und `PointerTracker.onWordConfirmed()` berechnet den rohen Offset als `touchPosition - visuellesZentrumVonK` (nicht von L) — der Touchpunkt wird also tatsächlich gegen das Zentrum des *beabsichtigten* Zeichens vermessen, genau wie in `CLAUDE.md` beschrieben. Bereits vorhandenes Verhalten, keine Code-Änderung nötig.
+
+**10c — Guided Drift-Kalibrierung („Anlernen") — neu gebaut:**
+- [x] Neue `WordCalibrationSession` (`ime/keyboard3/touch/drift/WordCalibrationSession.kt`), app-weites Singleton (`FlorisApplication.wordCalibrationSession`, analog `keyOffsetStore`). Hält eine Warteschlange erwarteter Wörter; solange sie nicht leer ist, trainiert `ImeController.emitText()` beim nächsten Wortgrenzen-Commit gegen das nächste erwartete Wort statt gegen das tatsächlich committete Wort — wichtig, weil beim gezielten Nachtippen die Ground Truth (Zieltext) bekannt ist, während das tatsächlich resolvte Zeichen durch denselben Drift verfälscht sein könnte, der gerade kalibriert werden soll.
+- [x] `KeyOffsetStore.reset()` — löscht Historie + aktive Offsets, persistiert den leeren Zustand.
+- [x] Neuer Menüeintrag „Drift compensation" in `TypingScreen.kt` → `DriftCompensationScreen.kt` (neue Route `Settings.DriftCompensation`): zwei Einträge, „Reset calibration" (mit Bestätigungsdialog) und „Train".
+- [x] `DriftCompensationTrainScreen.kt` (neue Route `Settings.DriftCompensationTrain(fromSetup)`): zeigt oben einen kurzen, pro Sprache (de/en, nach `subtypeManager.activeSubtype.primaryLocale.language`) hinterlegten Pangram-Satz, darunter ein Textfeld zum Nachtippen (echte Tastatur-Touches, da dies ein normales Android-Textfeld ist — die eigentliche Kalibrierung läuft über den normalen Tipp-Pfad, nicht über eine Spezial-Erfassung in diesem Screen), unten „Save". Fortschritt („N word(s) left") über `WordCalibrationSession.remaining`.
+- [x] Setup-Assistent (`SetupScreen.kt`, Schritt „FinishUp"): navigiert jetzt statt direkt zu `Settings.Home` zu `DriftCompensationTrain(fromSetup = true)`. Dort erscheint einmalig ein Erklärungs-Dialog („One more thing…") vor der eigentlichen Übung; ein „Skip"-Button erlaubt das Überspringen ohne zu trainieren.
+- [ ] Bekannte Einschränkung: nur zwei Sprachen (de/en) haben einen hinterlegten Trainingssatz, Fallback ist Englisch. Keine Validierung, ob der Nutzer den Satz tatsächlich korrekt abtippt (Vertrauen in die Anleitung) — bei Falscheingabe würde dennoch gegen das korrekte Zielwort trainiert, was in diesem Grenzfall zu einem leicht falschen Offset führen kann.
+- [ ] Noch nicht gebaut/getestet (Build auf Anweisung ausstehend) — insbesondere `popUpTo(Routes.Settings.DriftCompensationTrain::class)` (parametrisierte Route) nach demselben bereits im Code vorhandenen Muster wie `Routes.Setup.Screen` sollte beim ersten Build verifiziert werden.
+
 ## Offene Fragen an den Nutzer
 - Wörterbuch-Quelle für DE/EN: bestehende offene Frequenzlisten nutzen oder eigene Listen liefern?
 - Auto-Commit: klassische automatische Ersetzung bei Leertaste/Satzzeichen (mit Undo-Möglichkeit), oder zunächst nur Vorschlagsleiste zum Antippen?

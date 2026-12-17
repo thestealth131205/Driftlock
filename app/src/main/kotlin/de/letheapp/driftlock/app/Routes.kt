@@ -72,6 +72,8 @@ import de.letheapp.driftlock.app.settings.smartbar.SmartbarScreen
 import de.letheapp.driftlock.app.settings.theme.ThemeScreen
 import de.letheapp.driftlock.app.settings.theme.ThemeSelectionScreen
 import de.letheapp.driftlock.app.settings.theme.ThemeSelectionScreenAction
+import de.letheapp.driftlock.app.settings.typing.DriftCompensationScreen
+import de.letheapp.driftlock.app.settings.typing.DriftCompensationTrainScreen
 import de.letheapp.driftlock.app.settings.typing.TypingScreen
 import de.letheapp.driftlock.app.setup.SetupScreen
 import de.letheapp.driftlock.ime.extension.ExtensionType
@@ -155,6 +157,14 @@ object Routes {
         @Serializable
         @Deeplink("settings/typing")
         object Typing
+
+        @Serializable
+        @Deeplink("settings/typing/drift-compensation")
+        object DriftCompensation
+
+        @Serializable
+        @Deeplink("settings/typing/drift-compensation/train")
+        data class DriftCompensationTrain(val fromSetup: Boolean = false)
 
         @Serializable
         @Deeplink("settings/dictionary")
@@ -308,6 +318,12 @@ object Routes {
             composableWithDeepLink(Settings.Smartbar::class) { SmartbarScreen() }
 
             composableWithDeepLink(Settings.Typing::class) { TypingScreen() }
+
+            composableWithDeepLink(Settings.DriftCompensation::class) { DriftCompensationScreen() }
+            composableWithDeepLink(Settings.DriftCompensationTrain::class) { navBackStack ->
+                val payload = navBackStack.toRoute<Settings.DriftCompensationTrain>()
+                DriftCompensationTrainScreen(fromSetup = payload.fromSetup)
+            }
 
             composableWithDeepLink(Settings.Dictionary::class) { DictionaryScreen() }
             composableWithDeepLink(Settings.UserDictionary::class) { navBackStack ->

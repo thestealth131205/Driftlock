@@ -17,6 +17,7 @@
 package de.letheapp.driftlock.app
 
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetSnapshot
+import de.letheapp.driftlock.ime.nlp.history.UrlEmailHistorySnapshot
 import de.letheapp.driftlock.lib.util.VersionName
 import dev.patrickgold.jetpref.datastore.annotations.Preferences
 import dev.patrickgold.jetpref.datastore.jetprefDataStoreOf
@@ -64,5 +65,14 @@ abstract class NoBackupPreferenceModel : PreferenceModel() {
         key = "internal__touch_offset_history",
         default = KeyOffsetSnapshot.Empty,
         serializer = KeyOffsetSnapshot.Serializer,
+    )
+
+    // Typed-and-committed URLs/email addresses, see de.letheapp.driftlock.ime.nlp.history.UrlEmailHistoryStore.
+    // Device-local by design, since this history can contain personal addresses that shouldn't travel with a
+    // backup/restore onto a different device.
+    val urlEmailHistory = custom(
+        key = "internal__url_email_history",
+        default = UrlEmailHistorySnapshot.Empty,
+        serializer = UrlEmailHistorySnapshot.Serializer,
     )
 }

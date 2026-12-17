@@ -123,6 +123,13 @@ class KeyOffsetStore(
         )
     }
 
+    /** Discards all learned offsets, e.g. when the user wants to start the touch calibration over. */
+    fun reset() {
+        history.clear()
+        activeOffsets.clear()
+        persist()
+    }
+
     private fun persist() {
         val snapshot = KeyOffsetSnapshot(
             history = history.entries.associate { (char, samples) -> char.toString() to samples.toList() },

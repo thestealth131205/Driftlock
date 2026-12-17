@@ -645,6 +645,15 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "suggestion__block_possibly_offensive",
             default = true,
         )
+        val urlEmailHistoryEnabled = boolean(
+            key = "suggestion__url_email_history_enabled",
+            default = true,
+        )
+        // Opt-in: requires android.permission.READ_CONTACTS, only requested when the user turns this on.
+        val contactSuggestionsEnabled = boolean(
+            key = "suggestion__contact_suggestions_enabled",
+            default = false,
+        )
         val incognitoMode = enum(
             key = "suggestion__incognito_mode",
             default = IncognitoMode.DYNAMIC_ON_OFF,

@@ -49,6 +49,7 @@ import de.letheapp.driftlock.ime.nlp.SuggestionCandidate
 import de.letheapp.driftlock.ime.text.key.KeyVariation
 import de.letheapp.driftlock.lib.FlorisLocale
 import de.letheapp.driftlock.lib.devtools.flogDebug
+import de.letheapp.driftlock.lib.util.NetworkUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,6 +68,8 @@ import org.k3lp.lib.text.K3Descriptor
 import org.k3lp.lib.text.K3String
 import org.k3lp.lib.text.K3StringOrDescriptor
 import org.k3lp.lib.text.asK3String
+import org.k3lp.lib.text.normalize
+import org.k3lp.lib.text.unicode.NormalizationForm
 import org.k3lp.model.K3Model
 import org.k3lp.model.layer.K3LayerId
 import org.k3lp.runtime.K3Content
@@ -103,6 +106,7 @@ class ImeController(
     private val nlpManager by lazy { FlorisApplication.getHack().nlpManager.value }
     private val subtypeManager by lazy { FlorisApplication.getHack().subtypeManager.value }
     val keyOffsetStore by lazy { FlorisApplication.getHack().keyOffsetStore.value }
+    private val urlEmailHistoryStore by lazy { FlorisApplication.getHack().urlEmailHistoryStore.value }
 
     // Emits the word that was just finalized (autocorrected, left as-typed at a word boundary, or replaced by
     // tapping a suggestion), so PointerTracker can retroactively align its raw per-touch samples for that word
@@ -377,11 +381,32 @@ class ImeController(
             }
             val confirmedWord = correction?.second ?: composingWordBeforeBoundary
             if (!confirmedWord.isNullOrBlank()) {
-                wordCommitEvents.tryEmit(confirmedWord)
+                // During the explicit retype-this-sentence calibration exercise (Settings -> Drift compensation),
+                // train against the known target word instead of whatever actually got committed - see
+                // [WordCalibrationSession].
+                val trainingWord = FlorisApplication.getHack().wordCalibrationSession.value.consumeNext() ?: confirmedWord
+                wordCommitEvents.tryEmit(trainingWord)
+                recordUrlOrEmailHistoryIfMatch(confirmedWord)
             }
             if (!state.editor.info.isRawInputEditor) {
                 nlpManager.suggest(subtypeManager.activeSubtype, state.content)
             }
+        }
+
+        /**
+         * Mirrors a manual editor replacement into the content state. k3lp's base [emitText] does not build on
+         * [K3SurroundingText.textBefore] but on its own [K3Content.inputContext] buffer (normally kept equal to the
+         * NFC-normalized textBefore), and diffs the result against textBefore. If only textBefore is updated here,
+         * the next keystroke rebuilds the text from the stale inputContext and silently reverts the replacement
+         * (e.g. a tapped suggestion "direktor" turning back into the typed "direkt" on the following space).
+         */
+        private fun K3Content.withReplacedTextBefore(newTextBefore: String, newSelection: K3TextRange): K3Content {
+            return copy(
+                surroundingText = surroundingText.copy(textBefore = newTextBefore),
+                selection = newSelection,
+                composition = null,
+                inputContext = newTextBefore.asK3String().normalize(NormalizationForm.NFC),
+            )
         }
 
         /** The word currently being composed, if any, read before it is cleared by a word-boundary commit. */
@@ -432,13 +457,7 @@ class ImeController(
                 newComposition = null,
             )
             state = state.copy(
-                content = state.content.copy(
-                    surroundingText = state.content.surroundingText.copy(
-                        textBefore = textBefore.dropLast(wordLen) + correctedText,
-                    ),
-                    selection = newSelection,
-                    composition = null,
-                ),
+                content = state.content.withReplacedTextBefore(textBefore.dropLast(wordLen) + correctedText, newSelection),
             )
             nlpManager.clearSuggestions()
             scope.launch {
@@ -576,13 +595,9 @@ class ImeController(
                 )
                 val textBefore = state.content.surroundingText.textBefore
                 state = state.copy(
-                    content = state.content.copy(
-                        surroundingText = state.content.surroundingText.copy(
-                            textBefore = textBefore.dropLast(removedLength.coerceAtMost(textBefore.length)) +
-                                autoCommit.originalText,
-                        ),
-                        selection = newSelection,
-                        composition = null,
+                    content = state.content.withReplacedTextBefore(
+                        textBefore.dropLast(removedLength.coerceAtMost(textBefore.length)) + autoCommit.originalText,
+                        newSelection,
                     ),
                 )
                 expectedContentQueue.push(state.content)
@@ -765,21 +780,23 @@ class ImeController(
             )
             val textBefore = state.content.surroundingText.textBefore
             state = state.copy(
-                content = state.content.copy(
-                    surroundingText = state.content.surroundingText.copy(
-                        textBefore = textBefore.dropLast(wordLen) + text,
-                    ),
-                    selection = newSelection,
-                    composition = null,
-                ),
+                content = state.content.withReplacedTextBefore(textBefore.dropLast(wordLen) + text, newSelection),
             )
             lastAutoCommit = null
             nlpManager.clearSuggestions()
             expectedContentQueue.push(state.content)
             if (text.isNotBlank()) {
                 wordCommitEvents.tryEmit(text)
+                recordUrlOrEmailHistoryIfMatch(text)
             }
             return true
+        }
+
+        /** Remembers [text] in [urlEmailHistoryStore] if it is a fully typed URL or email address, see [UrlEmailHistoryStore]. */
+        private fun recordUrlOrEmailHistoryIfMatch(text: String) {
+            if (NetworkUtils.isUrl(text) || NetworkUtils.isEmailAddress(text)) {
+                urlEmailHistoryStore.record(text)
+            }
         }
 
         override fun switchTouchLayer(newTouchLayerId: K3LayerId) {

@@ -224,7 +224,7 @@ fun SetupScreen(hasRestoredBackup: Boolean) {
                             ),
                         )
                     }
-                    navController.navigate(Routes.Settings.Home) {
+                    navController.navigate(Routes.Settings.DriftCompensationTrain(fromSetup = true)) {
                         popUpTo(Routes.Setup.Screen::class) { inclusive = true }
                     }
                 },

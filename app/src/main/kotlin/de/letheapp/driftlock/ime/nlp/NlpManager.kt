@@ -16,15 +16,21 @@
 
 package de.letheapp.driftlock.ime.nlp
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.provider.ContactsContract
 import android.util.LruCache
+import androidx.core.content.ContextCompat
 import de.letheapp.driftlock.app.FlorisPreferenceStore
 import de.letheapp.driftlock.clipboardManager
 import de.letheapp.driftlock.ime.clipboard.provider.ClipboardItem
 import de.letheapp.driftlock.ime.clipboard.provider.ItemType
 import de.letheapp.driftlock.ime.core.Subtype
+import de.letheapp.driftlock.ime.editor.InputAttributes
 import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionProvider
+import de.letheapp.driftlock.ime.nlp.history.UrlEmailHistoryStore
 import de.letheapp.driftlock.ime.nlp.latin.LatinLanguageProvider
 import de.letheapp.driftlock.inferFlorisApplication
 import de.letheapp.driftlock.lib.util.NetworkUtils
@@ -60,6 +66,8 @@ class NlpManager(context: Context) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val clipboardSuggestionProvider = ClipboardSuggestionProvider(context)
     private val emojiSuggestionProvider = EmojiSuggestionProvider(context)
+    private val urlEmailHistorySuggestionProvider = UrlEmailHistorySuggestionProvider(appContext.urlEmailHistoryStore.value)
+    private val contactSuggestionProvider = ContactSuggestionProvider(context)
     private val providers = guardedByLock {
         mapOf(
             LatinLanguageProvider.ProviderId to ProviderInstanceWrapper(LatinLanguageProvider(context)),
@@ -220,10 +228,36 @@ class NlpManager(context: Context) {
                     )
                 }
             }
+            val historySuggestions = when {
+                prefs.suggestion.urlEmailHistoryEnabled.get() -> {
+                    urlEmailHistorySuggestionProvider.suggest(
+                        subtype = subtype,
+                        content = content,
+                        maxCandidateCount = 3,
+                        allowPossiblyOffensive = true,
+                        isPrivateSession = false,
+                    )
+                }
+                else -> emptyList()
+            }
+            val contactSuggestions = when {
+                prefs.suggestion.contactSuggestionsEnabled.get() -> {
+                    contactSuggestionProvider.suggest(
+                        subtype = subtype,
+                        content = content,
+                        maxCandidateCount = 5,
+                        allowPossiblyOffensive = true,
+                        isPrivateSession = false,
+                    )
+                }
+                else -> emptyList()
+            }
             internalSuggestionsGuard.withLock {
                 if (internalSuggestions.first < reqTime) {
                     internalSuggestions = reqTime to buildList {
                         addAll(emojiSuggestions)
+                        addAll(historySuggestions)
+                        addAll(contactSuggestions)
                         addAll(suggestions)
                     }
                 }
@@ -468,5 +502,264 @@ class NlpManager(context: Context) {
                     && !currentItem.text.isNullOrBlank()
                     && !blankStrRegex.matches(currentItem.text)
             }
+    }
+
+    /**
+     * Suggests previously typed-and-committed URLs/email addresses (see [UrlEmailHistoryStore]) once enough of the
+     * prefix matches, but only in fields that actually expect a URL or email address - otherwise a half-typed
+     * normal word could spuriously match a stored address.
+     */
+    inner class UrlEmailHistorySuggestionProvider internal constructor(
+        private val store: UrlEmailHistoryStore,
+    ) : SuggestionProvider {
+        override val providerId = "de.letheapp.driftlock.nlp.providers.urlEmailHistory"
+
+        override suspend fun create() {
+            // Do nothing
+        }
+
+        override suspend fun preload(subtype: Subtype) {
+            // Do nothing
+        }
+
+        override suspend fun suggest(
+            subtype: Subtype,
+            content: K3Content,
+            maxCandidateCount: Int,
+            allowPossiblyOffensive: Boolean,
+            isPrivateSession: Boolean,
+        ): List<SuggestionCandidate> {
+            val composition = content.composition
+            val prefix = if (composition != null && composition.end > composition.start) {
+                content.surroundingText.textBefore.takeLast(composition.end - composition.start)
+            } else {
+                content.surroundingText.textBefore.takeLastWhile { !it.isWhitespace() }
+            }
+            // Require a few chars so we don't dump the whole history after a single keystroke.
+            if (prefix.length < 3) return emptyList()
+            val variation = imeController.snapshotState().editor.info.inputAttributes.variation
+            val isEligibleField = variation == InputAttributes.Variation.URI ||
+                variation == InputAttributes.Variation.EMAIL_ADDRESS ||
+                variation == InputAttributes.Variation.WEB_EMAIL_ADDRESS ||
+                // Fallback for apps that don't set the variation flag correctly (same class of bug as the
+                // flagTextAutoCorrect issue that affected autocorrect suggestions): if what's already been typed
+                // looks like the start of a URL/email, suggest from history even without the proper field type.
+                prefix.contains('@') || prefix.startsWith("http://") || prefix.startsWith("https://") ||
+                prefix.startsWith("www.")
+            if (!isEligibleField) return emptyList()
+            return store.suggestionsForPrefix(prefix, maxCandidateCount).map { match ->
+                WordSuggestionCandidate(
+                    text = match,
+                    confidence = 0.5,
+                    isEligibleForAutoCommit = false,
+                    isEligibleForUserRemoval = false,
+                    sourceProvider = this,
+                )
+            }
+        }
+
+        override suspend fun notifySuggestionAccepted(subtype: Subtype, candidate: SuggestionCandidate) {
+            // Do nothing
+        }
+
+        override suspend fun notifySuggestionReverted(subtype: Subtype, candidate: SuggestionCandidate) {
+            // Do nothing
+        }
+
+        override suspend fun removeSuggestion(subtype: Subtype, candidate: SuggestionCandidate): Boolean {
+            return false
+        }
+
+        override suspend fun getListOfWords(subtype: Subtype): List<String> {
+            return emptyList()
+        }
+
+        override suspend fun getFrequencyForWord(subtype: Subtype, word: String): Double {
+            return 0.0
+        }
+
+        override suspend fun destroy() {
+            // Do nothing
+        }
+    }
+
+    /**
+     * Suggests contact names/phone numbers/email addresses from [ContactsContract], gated behind the opt-in
+     * `prefs.suggestion.contactSuggestionsEnabled` preference and the runtime `READ_CONTACTS` permission (the
+     * preference can be true before the permission is granted/after it's revoked, so the permission is re-checked
+     * on every call rather than cached). Bound to field type: phone numbers only in phone fields, emails only in
+     * email fields, names in any other (non-password, non-raw) text field.
+     */
+    inner class ContactSuggestionProvider internal constructor(private val context: Context) : SuggestionProvider {
+        override val providerId = "de.letheapp.driftlock.nlp.providers.contacts"
+
+        // Contacts rarely change mid-session; cache the full column per type instead of re-querying
+        // ContentResolver on every keystroke (was a full table scan each time) and filter in-memory.
+        private val cacheTtlMs = 5 * 60_000L
+        private var cachedPhoneNumbers: List<String>? = null
+        private var cachedPhoneNumbersAt = 0L
+        private var cachedEmails: List<String>? = null
+        private var cachedEmailsAt = 0L
+        private var cachedNames: List<String>? = null
+        private var cachedNamesAt = 0L
+
+        override suspend fun create() {
+            // Do nothing
+        }
+
+        override suspend fun preload(subtype: Subtype) {
+            // Do nothing
+        }
+
+        override suspend fun suggest(
+            subtype: Subtype,
+            content: K3Content,
+            maxCandidateCount: Int,
+            allowPossiblyOffensive: Boolean,
+            isPrivateSession: Boolean,
+        ): List<SuggestionCandidate> {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                return emptyList()
+            }
+            val composition = content.composition
+            val prefix = if (composition != null && composition.end > composition.start) {
+                content.surroundingText.textBefore.takeLast(composition.end - composition.start)
+            } else {
+                content.surroundingText.textBefore.takeLastWhile { !it.isWhitespace() }
+            }
+            if (prefix.length < 2) return emptyList()
+            val inputAttributes = imeController.snapshotState().editor.info.inputAttributes
+            return runCatching {
+                when {
+                    inputAttributes.type == InputAttributes.Type.PHONE -> queryPhoneNumbers(prefix, maxCandidateCount)
+                    inputAttributes.variation == InputAttributes.Variation.EMAIL_ADDRESS ||
+                        inputAttributes.variation == InputAttributes.Variation.WEB_EMAIL_ADDRESS -> {
+                        queryEmails(prefix, maxCandidateCount)
+                    }
+                    else -> queryNames(prefix, maxCandidateCount)
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        private fun queryPhoneNumbers(prefix: String, maxCount: Int): List<SuggestionCandidate> {
+            val digits = prefix.filter { it.isDigit() }
+            if (digits.isEmpty()) return emptyList()
+            val now = SystemClock.uptimeMillis()
+            if (cachedPhoneNumbers == null || now - cachedPhoneNumbersAt > cacheTtlMs) {
+                cachedPhoneNumbers = loadAllPhoneNumbers()
+                cachedPhoneNumbersAt = now
+            }
+            val seen = mutableSetOf<String>()
+            return cachedPhoneNumbers.orEmpty().asSequence()
+                .filter { number ->
+                    val normalized = number.filter { it.isDigit() }
+                    normalized.startsWith(digits) && normalized != digits && seen.add(number)
+                }
+                .take(maxCount)
+                .map { WordSuggestionCandidate(text = it, confidence = 0.4, sourceProvider = this) }
+                .toList()
+        }
+
+        private fun loadAllPhoneNumbers(): List<String> {
+            val results = mutableListOf<String>()
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null,
+            )?.use { cursor ->
+                val numberIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    cursor.getString(numberIdx)?.let(results::add)
+                }
+            }
+            return results
+        }
+
+        private fun queryEmails(prefix: String, maxCount: Int): List<SuggestionCandidate> {
+            val now = SystemClock.uptimeMillis()
+            if (cachedEmails == null || now - cachedEmailsAt > cacheTtlMs) {
+                cachedEmails = loadAllEmails()
+                cachedEmailsAt = now
+            }
+            val seen = mutableSetOf<String>()
+            return cachedEmails.orEmpty().asSequence()
+                .filter { address ->
+                    address.startsWith(prefix, ignoreCase = true) &&
+                        !address.equals(prefix, ignoreCase = true) && seen.add(address)
+                }
+                .take(maxCount)
+                .map { WordSuggestionCandidate(text = it, confidence = 0.4, sourceProvider = this) }
+                .toList()
+        }
+
+        private fun loadAllEmails(): List<String> {
+            val results = mutableListOf<String>()
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Email.ADDRESS)
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI, projection, null, null, null,
+            )?.use { cursor ->
+                val addressIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Email.ADDRESS)
+                while (cursor.moveToNext()) {
+                    cursor.getString(addressIdx)?.let(results::add)
+                }
+            }
+            return results
+        }
+
+        private fun queryNames(prefix: String, maxCount: Int): List<SuggestionCandidate> {
+            val now = SystemClock.uptimeMillis()
+            if (cachedNames == null || now - cachedNamesAt > cacheTtlMs) {
+                cachedNames = loadAllNames()
+                cachedNamesAt = now
+            }
+            val seen = mutableSetOf<String>()
+            return cachedNames.orEmpty().asSequence()
+                .filter { name ->
+                    name.startsWith(prefix, ignoreCase = true) &&
+                        !name.equals(prefix, ignoreCase = true) && seen.add(name)
+                }
+                .take(maxCount)
+                .map { WordSuggestionCandidate(text = it, confidence = 0.4, sourceProvider = this) }
+                .toList()
+        }
+
+        private fun loadAllNames(): List<String> {
+            val results = mutableListOf<String>()
+            val projection = arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+            context.contentResolver.query(
+                ContactsContract.Contacts.CONTENT_URI, projection, null, null, null,
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+                while (cursor.moveToNext()) {
+                    cursor.getString(nameIdx)?.let(results::add)
+                }
+            }
+            return results
+        }
+
+        override suspend fun notifySuggestionAccepted(subtype: Subtype, candidate: SuggestionCandidate) {
+            // Do nothing
+        }
+
+        override suspend fun notifySuggestionReverted(subtype: Subtype, candidate: SuggestionCandidate) {
+            // Do nothing
+        }
+
+        override suspend fun removeSuggestion(subtype: Subtype, candidate: SuggestionCandidate): Boolean {
+            return false
+        }
+
+        override suspend fun getListOfWords(subtype: Subtype): List<String> {
+            return emptyList()
+        }
+
+        override suspend fun getFrequencyForWord(subtype: Subtype, word: String): Double {
+            return 0.0
+        }
+
+        override suspend fun destroy() {
+            // Do nothing
+        }
     }
 }

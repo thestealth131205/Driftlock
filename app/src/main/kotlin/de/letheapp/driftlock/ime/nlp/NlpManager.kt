@@ -243,6 +243,12 @@ class NlpManager(context: Context) {
         runBlocking {
             internalSuggestions = reqTime to emptyList()
         }
+        // internalSuggestions only schedules an async assembleCandidates() recompute (via the observable
+        // delegate), which may not have run yet by the time the very next key event (e.g. the space that
+        // follows tapping a suggestion) reads getAutoCommitCandidate() off activeCandidates. Clear it here
+        // too, synchronously, so a stale autocommit candidate from before this call can't be applied again
+        // and revert the just-accepted word.
+        activeCandidates = emptyList()
     }
 
     fun getAutoCommitCandidate(): SuggestionCandidate? {

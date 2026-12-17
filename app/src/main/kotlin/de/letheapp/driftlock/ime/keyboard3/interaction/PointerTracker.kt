@@ -119,9 +119,10 @@ private data class LastUpKey(
     val uptimeMillis: Long,
 )
 
-// Long-press the space bar, then drag horizontally to scrub the cursor left/right; the further the drag
-// strays from the initial touch point, the faster the cursor moves. A tap (released before the long-press
-// timeout, without entering scrub mode) still inserts a normal space.
+// Long-press the space bar, then drag horizontally to move the cursor left/right; the cursor position
+// tracks the finger 1:1 (every [spaceScrubPxPerChar] of absolute drag distance moves the cursor by one
+// character), it does not accelerate the further the finger strays from the initial touch point. A tap
+// (released before the long-press timeout, without entering scrub mode) still inserts a normal space.
 data class TrackedSpaceScrub(
     val id: PointerId,
     val downKey: TouchKey,
@@ -129,11 +130,8 @@ data class TrackedSpaceScrub(
     val lastPosition: Offset,
     val isScrubbing: Boolean,
     val activationJob: Job,
-    val tickJob: Job?,
+    val appliedSteps: Int,
 )
-
-private const val SPACE_SCRUB_MIN_CHARS_PER_SECOND = 2f
-private const val SPACE_SCRUB_MAX_CHARS_PER_SECOND = 20f
 
 // TODO the sync of this class is a bit messy
 class PointerTracker(
@@ -143,7 +141,7 @@ class PointerTracker(
     val showSimplePopups: Boolean,
     val peekDistanceSqMin: Float,
     val spaceScrubDeadZonePx: Float,
-    val spaceScrubMaxDragPx: Float,
+    val spaceScrubPxPerChar: Float,
 ) {
     private val mutationGuard = Mutex()
 
@@ -323,27 +321,7 @@ class PointerTracker(
             mutateLocked {
                 val scrub = trackedSpaceScrub.value?.takeIf { it.id == down.id } ?: return@mutateLocked
                 interactionController.performFeedback(InteractionKind.LongPress)
-                val tickJob = scope.launch(Dispatchers.Default) {
-                    while (isActive) {
-                        val current = trackedSpaceScrub.value?.takeIf { it.id == down.id } ?: break
-                        val dx = current.lastPosition.x - current.downPosition.x
-                        val overshoot = abs(dx) - spaceScrubDeadZonePx
-                        if (overshoot > 0f) {
-                            val fraction = (overshoot / (spaceScrubMaxDragPx - spaceScrubDeadZonePx))
-                                .fastCoerceIn(0f, 1f)
-                            val charsPerSecond = SPACE_SCRUB_MIN_CHARS_PER_SECOND +
-                                (SPACE_SCRUB_MAX_CHARS_PER_SECOND - SPACE_SCRUB_MIN_CHARS_PER_SECOND) * fraction
-                            imeController.updateState {
-                                emit(if (dx < 0f) ImeActions.ArrowLeft else ImeActions.ArrowRight)
-                            }
-                            interactionController.performFeedback(InteractionKind.KeyRepeat)
-                            delay((1000f / charsPerSecond).toLong().coerceAtLeast(16L))
-                        } else {
-                            delay(32L)
-                        }
-                    }
-                }
-                trackedSpaceScrub.value = scrub.copy(isScrubbing = true, tickJob = tickJob)
+                trackedSpaceScrub.value = scrub.copy(isScrubbing = true)
             }
         }
         trackedSpaceScrub.value = TrackedSpaceScrub(
@@ -353,14 +331,32 @@ class PointerTracker(
             lastPosition = down.position,
             isScrubbing = false,
             activationJob = activationJob,
-            tickJob = null,
+            appliedSteps = 0,
         )
         interactionController.performFeedback(InteractionKind.KeyPress)
     }
 
     suspend fun handleMove(move: PointerInputChange, size: IntSize) {
         trackedSpaceScrub.value?.takeIf { it.id == move.id }?.let { scrub ->
-            trackedSpaceScrub.value = scrub.copy(lastPosition = move.position)
+            if (scrub.isScrubbing) {
+                val dx = move.position.x - scrub.downPosition.x
+                val overshoot = abs(dx) - spaceScrubDeadZonePx
+                val targetSteps = if (overshoot > 0f) {
+                    (overshoot / spaceScrubPxPerChar).toInt() * (if (dx < 0f) -1 else 1)
+                } else 0
+                val diff = targetSteps - scrub.appliedSteps
+                if (diff != 0) {
+                    imeController.updateState {
+                        repeat(abs(diff)) {
+                            emit(if (diff < 0) ImeActions.ArrowLeft else ImeActions.ArrowRight)
+                        }
+                    }
+                    interactionController.performFeedback(InteractionKind.KeyRepeat)
+                }
+                trackedSpaceScrub.value = scrub.copy(lastPosition = move.position, appliedSteps = targetSteps)
+            } else {
+                trackedSpaceScrub.value = scrub.copy(lastPosition = move.position)
+            }
         }
         trackedPeekPointer.value?.takeIf { it.id == move.id }?.let { trackedPointer ->
             val distanceSq = (move.position - trackedPointer.down.position).getDistanceSquared()
@@ -400,7 +396,6 @@ class PointerTracker(
     suspend fun handleUp(up: PointerInputChange, size: IntSize) {
         trackedSpaceScrub.value?.takeIf { it.id == up.id }?.let { scrub ->
             scrub.activationJob.cancel()
-            scrub.tickJob?.cancel()
             if (!scrub.isScrubbing) {
                 imeController.updateState {
                     scrub.downKey.attrs.output?.let { emit(it) }
@@ -490,7 +485,6 @@ class PointerTracker(
     private fun cancelSpaceScrub() {
         val scrub = trackedSpaceScrub.getAndUpdate { null } ?: return
         scrub.activationJob.cancel()
-        scrub.tickJob?.cancel()
     }
 
     private suspend fun cancelPeek() {
@@ -608,7 +602,7 @@ fun rememberPointerTracker(
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
     // TODO make configurable
     val spaceScrubDeadZonePx = with(density) { 20.dp.toPx() }
-    val spaceScrubMaxDragPx = with(density) { 160.dp.toPx() }
+    val spaceScrubPxPerChar = with(density) { 16.dp.toPx() }
 
     val pointerTracker = remember(touchKeyboard, showSimplePopups) {
         PointerTracker(
@@ -618,7 +612,7 @@ fun rememberPointerTracker(
             showSimplePopups,
             peekDistanceSqMin,
             spaceScrubDeadZonePx,
-            spaceScrubMaxDragPx,
+            spaceScrubPxPerChar,
         )
     }
 

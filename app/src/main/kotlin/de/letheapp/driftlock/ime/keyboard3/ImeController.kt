@@ -304,11 +304,10 @@ class ImeController(
                         when (newTouchLayerId) {
                             ImeLayerIds.Numpad, ImeLayerIds.Telpad -> false
                             else -> keyVariation != KeyVariation.PASSWORD &&
-                                // TODO review if this is the correct approach for composing region support detection
-                                //  important: for codemirror6 in browsers, it is important that composing is disabled,
-                                //  else all sorts of weird behavior starts to occur
+                                // Many apps never set flagTextAutoCorrect even though they're happy to receive
+                                // suggestions, so we no longer require it. Web editors (codemirror6 etc.) are
+                                // still excluded since enabling composing there causes broken input behavior.
                                 info.isRichInputEditor &&
-                                info.inputAttributes.flagTextAutoCorrect &&
                                 !info.inputAttributes.variation.isWeb
                         }
                     )

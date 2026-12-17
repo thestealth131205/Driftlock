@@ -95,10 +95,14 @@ open class ImeEditor(
         }
         flogDebug { "isNewCursor beforeText=$isNewCursorBeforeText afterText=$isNewCursorAfterText withinText=$isNewCursorWithinText, newCursorPosition = $newCursorPosition" }
         ic.batchEdit {
+            // Always finish any pending composing region first: replaceText() on its own does not reliably
+            // clear a stale composing span left over in the target app, which can otherwise cause the app to
+            // revert the replacement back to the previously composed (e.g. pre-autocorrect) text on the next
+            // edit.
+            ic.finishComposingText()
             if (AndroidVersion.ATLEAST_API34_U) {
                 ic.replaceText(range.first, range.last + 1, text, newCursorPosition, null)
             } else {
-                ic.finishComposingText()
                 ic.setSelection(range.first, range.last + 1)
                 ic.commitText(text, newCursorPosition)
             }

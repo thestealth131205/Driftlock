@@ -706,16 +706,56 @@ class ImeController(
             }
         }
 
+        /**
+         * Finds the word ending at [cursorPos] directly from the surrounding text, for use when the
+         * composition region is stale or missing (some target apps, e.g. plain HTML text fields in a
+         * browser, reset it silently without notifying the IME). Mirrors the boundary detection in
+         * [evaluateCompositionOf] so the fallback agrees with how a fresh composition would be computed.
+         */
+        private fun findWordBeforeCursor(cursorPos: Int): K3TextRange? {
+            val textBefore = state.content.surroundingText.textBefore
+            if (textBefore.isEmpty()) return null
+            val locale = subtypeManager.activeSubtype.primaryLocale
+            return breakIterators.word(locale) {
+                it.setText(textBefore)
+                val end = it.last()
+                val isWord = it.ruleStatus != BreakIterator.WORD_NONE
+                if (isWord) {
+                    val start = it.previous()
+                    val offset = cursorPos - textBefore.length
+                    K3TextRange(start + offset, end + offset)
+                } else {
+                    null
+                }
+            }
+        }
+
         fun emitCompletion(candidate: SuggestionCandidate): Boolean {
             val text = candidate.text.toString()
             if (text.isEmpty() || state.editor.info.isRawInputEditor) return false
             if (state.content.selection.isNotCollapsed()) return false
             val cursorPos = state.content.selection.min
             val composition = state.content.composition
-            val wordLen = composition?.let { it.end - it.start }?.takeIf { it > 0 } ?: 0
-            // No current word to replace: just insert the candidate text after the cursor (zero-length range).
-            val range = if (wordLen > 0) composition!!.asRange() else cursorPos until cursorPos
-            val replacementStart = if (wordLen > 0) composition!!.start else cursorPos
+            val compositionWordLen = composition?.let { it.end - it.start }?.takeIf { it > 0 } ?: 0
+            // Composition tracking may be stale or missing: recover the actual word to replace from the
+            // surrounding text instead of assuming there is none, so a tapped suggestion replaces the
+            // misrecognized word rather than merely being inserted next to it.
+            val fallbackWord = if (compositionWordLen <= 0) findWordBeforeCursor(cursorPos) else null
+            val wordLen = when {
+                compositionWordLen > 0 -> compositionWordLen
+                fallbackWord != null -> fallbackWord.end - fallbackWord.start
+                else -> 0
+            }
+            val range = when {
+                compositionWordLen > 0 -> composition!!.asRange()
+                fallbackWord != null -> fallbackWord.asRange()
+                else -> cursorPos until cursorPos
+            }
+            val replacementStart = when {
+                compositionWordLen > 0 -> composition!!.start
+                fallbackWord != null -> fallbackWord.start
+                else -> cursorPos
+            }
             val newSelection = K3TextRange(replacementStart + text.length)
             state.editor.replaceText(
                 range = range,

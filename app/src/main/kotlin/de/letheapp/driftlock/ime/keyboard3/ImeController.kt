@@ -312,10 +312,12 @@ class ImeController(
                         when (newTouchLayerId) {
                             ImeLayerIds.Numpad, ImeLayerIds.Telpad -> false
                             else -> keyVariation != KeyVariation.PASSWORD &&
-                                // Many apps never set flagTextAutoCorrect even though they're happy to receive
-                                // suggestions, so we no longer require it. Web editors (codemirror6 etc.) are
-                                // still excluded since enabling composing there causes broken input behavior.
-                                info.isRichInputEditor &&
+                                // Suggestions must not depend on what inputType/variation an app declares -
+                                // many apps (chat UIs, custom views) set inputType to TYPE_NULL or omit
+                                // flagTextAutoCorrect even though they happily accept composed text, which
+                                // previously made suggestions silently disappear in those fields. Web editors
+                                // (codemirror6 etc.) are still excluded since enabling composing there causes
+                                // broken input behavior, not just missing suggestions.
                                 !info.inputAttributes.variation.isWeb
                         }
                     )

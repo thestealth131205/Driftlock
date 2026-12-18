@@ -36,6 +36,13 @@ deliberate rework of its base project (see "Attribution" below), focused on:
 - Emoji keyboard / history / suggestions
 - Autocorrect for German and English (in progress)
 
+## Screenshots
+
+<p>
+  <img src=".github/screenshots/keyboard-layout.png" width="280" alt="DriftLock keyboard layout">
+  <img src=".github/screenshots/word-suggestions.png" width="280" alt="DriftLock word suggestions with raw typed word shown first">
+</p>
+
 ## License
 
 ```

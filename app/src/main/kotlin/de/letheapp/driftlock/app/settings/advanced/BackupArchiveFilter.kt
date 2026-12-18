@@ -32,6 +32,7 @@ data class BackupArchiveFilter(
     val inclPrefs: Boolean = true,
     val inclThemeExtensions: Boolean = true,
     val inclKeyboard3Extensions: Boolean = true,
+    val inclLanguagePackExtensions: Boolean = true,
     val inclClipboardTextItems: Boolean = false,
     val inclClipboardImageItems: Boolean = false,
     val inclClipboardVideoItems: Boolean = false,
@@ -51,13 +52,14 @@ data class BackupArchiveFilter(
     }
 
     fun includesAnyExtension(): Boolean {
-        return inclThemeExtensions || inclKeyboard3Extensions
+        return inclThemeExtensions || inclKeyboard3Extensions || inclLanguagePackExtensions
     }
 
     fun includes(type: ExtensionType): Boolean {
         return when (type) {
             ExtensionType.THEME -> inclThemeExtensions
             ExtensionType.KEYBOARD3 -> inclKeyboard3Extensions
+            ExtensionType.LANGUAGEPACK -> inclLanguagePackExtensions
         }
     }
 
@@ -65,6 +67,7 @@ data class BackupArchiveFilter(
         return inclPrefs ||
             inclThemeExtensions ||
             inclKeyboard3Extensions ||
+            inclLanguagePackExtensions ||
             inclClipboardTextItems ||
             inclClipboardImageItems ||
             inclClipboardVideoItems
@@ -78,7 +81,7 @@ fun BackupArchiveFilterColumn(
     title: String,
 ) {
     SegmentedListColumn(title = title) {
-        val count = 7
+        val count = 8
         CheckboxListItem(
             onClick = {
                 val newFilter = filter.copy(
@@ -111,6 +114,17 @@ fun BackupArchiveFilterColumn(
             shapes = ListItemDefaults.segmentedShapes(1, count),
             checked = filter.inclKeyboard3Extensions,
             text = stringRes(R.string.backup_and_restore__back_up__files_ime_keyboard),
+        )
+        CheckboxListItem(
+            onClick = {
+                val newFilter = filter.copy(
+                    inclLanguagePackExtensions = !filter.inclLanguagePackExtensions,
+                )
+                onUpdateFilter(newFilter)
+            },
+            shapes = ListItemDefaults.segmentedShapes(7, count),
+            checked = filter.inclLanguagePackExtensions,
+            text = stringRes(R.string.settings__localization__language_pack_title),
         )
         TriStateCheckboxListItem(
             onClick = {

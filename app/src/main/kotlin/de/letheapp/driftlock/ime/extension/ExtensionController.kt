@@ -390,6 +390,9 @@ class ExtensionController(
                     is ThemeExtension.Manifest -> {
                         ThemeExtension(manifest, extRef)
                     }
+                    is LanguagePackExtension.Manifest -> {
+                        LanguagePackExtension(manifest, extRef)
+                    }
                     else -> {
                         source.reports.add(
                             ExtensionIndexViolation.UnknownManifest(

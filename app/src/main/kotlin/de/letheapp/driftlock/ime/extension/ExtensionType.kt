@@ -19,4 +19,5 @@ package de.letheapp.driftlock.ime.extension
 enum class ExtensionType {
     THEME,
     KEYBOARD3,
+    LANGUAGEPACK,
 }

@@ -58,6 +58,7 @@ import de.letheapp.driftlock.ime.extension.ExtensionController
 import de.letheapp.driftlock.ime.extension.ExtensionDefaults
 import de.letheapp.driftlock.ime.extension.ExtensionManifest
 import de.letheapp.driftlock.ime.extension.Keyboard3Extension
+import de.letheapp.driftlock.ime.extension.LanguagePackExtension
 import de.letheapp.driftlock.ime.extension.LocalExtensionController
 import de.letheapp.driftlock.ime.extension.ThemeExtension
 import de.letheapp.driftlock.ime.io.AndroidStorage
@@ -107,7 +108,7 @@ enum class ExtensionImportScreenType(
     EXT_LANGUAGEPACK(
         id = "ext-languagepack",
         titleResId = R.string.ext__import__ext_languagepack,
-        acceptManifest = { false }, // TODO
+        acceptManifest = { it is LanguagePackExtension.Manifest },
     );
 }
 
@@ -372,6 +373,7 @@ fun ExtensionImportScreen(
                             val manifest = importFile.manifest
                             val count = 3 + when (manifest) {
                                 is ThemeExtension.Manifest -> 1
+                                is LanguagePackExtension.Manifest -> 1
                                 else -> 0
                             }
                             val maintainers = remember(manifest.meta) {
@@ -430,6 +432,17 @@ fun ExtensionImportScreen(
                                 }
                                 is Keyboard3Extension.Manifest -> {
                                     // TODO
+                                }
+                                is LanguagePackExtension.Manifest -> {
+                                    SegmentedListItem(
+                                        shapes = ListItemDefaults.segmentedShapes(3, count),
+                                        leadingContent = {
+                                            Icon(Icons.Outlined.Style, null)
+                                        },
+                                        content = {
+                                            Text("${manifest.items.size} language pack items")
+                                        },
+                                    )
                                 }
                             }
                         }

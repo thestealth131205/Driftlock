@@ -63,6 +63,7 @@ import de.letheapp.driftlock.app.components.ScrollableScreenColumn
 import de.letheapp.driftlock.app.components.SegmentedListColumn
 import de.letheapp.driftlock.ime.extension.Extension
 import de.letheapp.driftlock.ime.extension.ExtensionDefaults
+import de.letheapp.driftlock.ime.extension.LanguagePackExtension
 import de.letheapp.driftlock.ime.extension.LocalExtensionController
 import de.letheapp.driftlock.ime.extension.ThemeExtension
 import de.letheapp.driftlock.ime.io.FileRegistry
@@ -288,6 +289,12 @@ private fun ExtensionDetails(
             ExtensionComponentListColumn(
                 title = stringRes(R.string.ext__meta__components_theme),
                 components = extension.manifest.themes,
+            )
+        }
+        is LanguagePackExtension -> {
+            ExtensionComponentListColumn(
+                title = stringRes(R.string.settings__localization__language_pack_title),
+                components = extension.manifest.items,
             )
         }
         else -> {

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2021-2025 The FlorisBoard Contributors
+ * Copyright (C) 2021-2026 The FlorisBoard Contributors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,157 +16,77 @@
 
 package de.letheapp.driftlock.app.settings.localization
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Input
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import de.letheapp.driftlock.R
+import de.letheapp.driftlock.app.LocalNavController
+import de.letheapp.driftlock.app.Routes
+import de.letheapp.driftlock.app.components.FlorisScreenNg
+import de.letheapp.driftlock.app.components.ScrollableScreenColumn
+import de.letheapp.driftlock.app.components.SegmentedListColumn
+import de.letheapp.driftlock.app.ext.ExtensionImportScreenType
+import de.letheapp.driftlock.ime.extension.ExtensionType
+import de.letheapp.driftlock.ime.extension.LanguagePackExtension
+import de.letheapp.driftlock.ime.extension.LocalExtensionController
 import dev.patrickgold.jetpref.datastore.ui.ExperimentalJetPrefDatastoreUi
+import org.florisboard.lib.compose.stringRes
 
 enum class LanguagePackManagerScreenAction(val id: String) {
     MANAGE("manage-installed-language-packs");
 }
 
-// TODO: this file is based on ThemeManagerScreen.kt and can arguably be merged.
 @OptIn(ExperimentalJetPrefDatastoreUi::class)
 @Composable
-fun LanguagePackManagerScreen(action: LanguagePackManagerScreenAction?) {} /*= FlorisScreen {
-    title = stringRes(when (action) {
-        LanguagePackManagerScreenAction.MANAGE -> R.string.settings__localization__language_pack_title
-        else -> error("LanguagePack manager screen action must not be null")
-    })
-
-    val prefs by FlorisPreferenceStore
+fun LanguagePackManagerScreen(action: LanguagePackManagerScreenAction?) {
     val navController = LocalNavController.current
-    val context = LocalContext.current
-    val extensionManager by context.extensionManager()
+    val extensionController = LocalExtensionController.current
 
-    val indexedLanguagePackExtensions by extensionManager.languagePacks.collectAsState()
-    val selectedManagerLanguagePackId = remember { mutableStateOf<ExtensionComponentName?>(null) }
-    val extGroupedLanguagePacks = remember(indexedLanguagePackExtensions) {
-        buildMap {
-            for (ext in indexedLanguagePackExtensions) {
-                put(ext.meta.id, ext.items)
-            }
-        }.mapValues { (_, configs) -> configs.sortedBy { it.label } }
-    }
+    val extensionIndex by extensionController.activeIndex.collectAsState()
+    val languagePacks = extensionIndex.extensions.values.filterIsInstance<LanguagePackExtension>()
 
-    fun getLanguagePackIdPref(): Nothing = TODO("Not implemented yet")
-
-    fun setLanguagePack(extId: String, componentId: String) {
-        val extComponentName = ExtensionComponentName(extId, componentId)
-        when (action) {
-            LanguagePackManagerScreenAction.MANAGE -> {
-                selectedManagerLanguagePackId.value = extComponentName
-            }
-        }
-    }
-
-    val activeLanguagePackId by when (action) {
-        LanguagePackManagerScreenAction.MANAGE -> selectedManagerLanguagePackId
-    }
-    var languagePackExtToDelete by remember { mutableStateOf<Extension?>(null) }
-
-    content {
-        val grayColor = LocalContentColor.current.copy(alpha = 0.56f)
-        if (action == LanguagePackManagerScreenAction.MANAGE) {
-            FlorisOutlinedBox(
-                modifier = Modifier.defaultFlorisOutlinedBox(),
-            ) {
-                Preference(
-                    onClick = { navController.navigate(
-                        Routes.Ext.Import(ExtensionImportScreenType.EXT_LANGUAGEPACK, null)
-                    ) },
-                    icon = Icons.Default.Input,
-                    title = stringRes(R.string.action__import),
+    FlorisScreenNg(
+        title = stringRes(R.string.settings__localization__language_pack_title),
+        previewFieldVisible = false,
+    ) { contentPadding ->
+        ScrollableScreenColumn(contentPadding) {
+            SegmentedListColumn {
+                val count = 1
+                SegmentedListItem(
+                    onClick = { navController.navigate(Routes.Ext.Import(ExtensionImportScreenType.EXT_LANGUAGEPACK)) },
+                    shapes = ListItemDefaults.segmentedShapes(0, count),
+                    verticalAlignment = Alignment.CenterVertically,
+                    leadingContent = { Icon(Icons.AutoMirrored.Filled.Input, null) },
+                    content = { Text(stringRes(R.string.action__import)) },
+                    supportingContent = { Text(stringRes(R.string.settings__localization__language_pack_summary)) },
                 )
             }
-        }
-        for ((extensionId, configs) in extGroupedLanguagePacks) key(extensionId) {
-            val ext = extensionManager.getExtensionById(extensionId)!!
-            FlorisOutlinedBox(
-                modifier = Modifier.defaultFlorisOutlinedBox(),
-                title = ext.meta.title,
-                onTitleClick = { navController.navigate(Routes.Ext.View(extensionId)) },
-                subtitle = extensionId,
-                onSubtitleClick = { navController.navigate(Routes.Ext.View(extensionId)) },
-            ) {
-                Column(
-                    // Allowing horizontal scroll to fit translations in descriptions.
-                    Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .width(intrinsicSize = IntrinsicSize.Max),
-                ) {
-                    for (config in configs) key(extensionId, config.id) {
-                        JetPrefListItem(
-                            modifier = Modifier.rippleClickable {
-                                setLanguagePack(extensionId, config.id)
-                            },
-//                        icon = {
-//                            RadioButton(
-//                                selected = activeLanguagePackId?.extensionId == extensionId &&
-//                                    activeLanguagePackId?.componentId == config.id,
-//                                onClick = null,
-//                            )
-//                        },
-                            text = config.label,
-//                        trailing = {
-//                            Icon(
-//                                modifier = Modifier.size(ButtonDefaults.IconSize),
-//                                painter = painterResource(if (config.isNightLanguagePack) {
-//                                    R.drawable.ic_dark_mode
-//                                } else {
-//                                    R.drawable.ic_light_mode
-//                                }),
-//                                contentDescription = null,
-//                                tint = grayColor,
-//                            )
-//                        },
-                        )
-                    }
-                }
-                if (action == LanguagePackManagerScreenAction.MANAGE && extensionManager.canDelete(ext)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp),
-                    ) {
-                        FlorisTextButton(
-                            onClick = {
-                                languagePackExtToDelete = ext
-                            },
-                            icon = Icons.Default.Delete,
-                            text = stringRes(R.string.action__delete),
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-//                        FlorisTextButton(
-//                            onClick = {
-//                                navController.navigate(Routes.Ext.Edit(ext.meta.id))
-//                            },
-//                            icon = painterResource(R.drawable.ic_edit),
-//                            text = stringRes(R.string.action__edit),
-//                        )
-                    }
+
+            SegmentedListColumn(title = "Installed language packs") {
+                for ((index, extension) in languagePacks.withIndex()) key(extension.manifest.meta.id) {
+                    SegmentedListItem(
+                        onClick = { navController.navigate(Routes.Ext.Detail(extension.manifest.meta.id)) },
+                        shapes = ListItemDefaults.segmentedShapes(index, languagePacks.size),
+                        verticalAlignment = Alignment.CenterVertically,
+                        leadingContent = { Icon(Icons.Default.Extension, null) },
+                        overlineContent = { Text(extension.manifest.meta.id) },
+                        content = { Text(extension.manifest.meta.title) },
+                        supportingContent = extension.manifest.meta.description?.let { description ->
+                            { Text(description, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        },
+                    )
                 }
             }
-        }
-
-        if (languagePackExtToDelete != null) {
-            FlorisConfirmDeleteDialog(
-                onConfirm = {
-                    runCatching {
-                        extensionManager.delete(languagePackExtToDelete!!)
-                    }.onFailure { error ->
-                        context.showLongToastSync(
-                            R.string.error__snackbar_message,
-                            "error_message" to error.localizedMessage,
-                        )
-                    }
-                    languagePackExtToDelete = null
-                },
-                onDismiss = { languagePackExtToDelete = null },
-                what = languagePackExtToDelete!!.meta.title,
-            )
         }
     }
 }
-*/

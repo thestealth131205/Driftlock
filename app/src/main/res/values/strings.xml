@@ -860,8 +860,10 @@
     <string name="ext__error__not_found_description">No extension with ID "{id}" could be found.</string>
     <string name="ext__editor__title_create_keyboard">Create keyboard extension</string>
     <string name="ext__editor__title_create_theme">Create theme extension</string>
+    <string name="ext__editor__title_create_languagepack">Create language pack extension</string>
     <string name="ext__editor__title_edit_keyboard">Edit keyboard extension</string>
     <string name="ext__editor__title_edit_theme">Edit theme extension</string>
+    <string name="ext__editor__title_edit_languagepack">Edit language pack extension</string>
     <string name="ext__editor__metadata__title">Manage meta data</string>
     <string name="ext__editor__metadata__title_invalid">Invalid meta data</string>
     <string name="ext__editor__metadata__message_invalid">The meta data for this extension is not valid, please check the meta data editor for details!</string>

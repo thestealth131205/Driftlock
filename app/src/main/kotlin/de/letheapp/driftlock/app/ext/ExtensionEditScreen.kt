@@ -58,6 +58,7 @@ import de.letheapp.driftlock.ime.extension.ExtensionMaintainer
 import de.letheapp.driftlock.ime.extension.ExtensionMeta
 import de.letheapp.driftlock.ime.extension.ExtensionType
 import de.letheapp.driftlock.ime.extension.Keyboard3Extension
+import de.letheapp.driftlock.ime.extension.LanguagePackExtension
 import de.letheapp.driftlock.ime.extension.LocalExtensionController
 import de.letheapp.driftlock.ime.extension.ThemeExtension
 import de.letheapp.driftlock.ime.extension.isValid
@@ -134,6 +135,7 @@ data class EditorStateComponents(
     val k3Imports: List<Keyboard3Extension.ImportComponent> = emptyList(),
     val k3Keyboards: List<Keyboard3Extension.KeyboardComponent> = emptyList(),
     val k3Tests: List<Keyboard3Extension.TestComponent> = emptyList(),
+    val languagePackItems: List<LanguagePackExtension.LanguagePackComponent> = emptyList(),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -211,6 +213,9 @@ fun ExtensionEditScreen(extensionId: String?, type: ExtensionType) {
                     k3Tests = if (extension is Keyboard3Extension) {
                         extension.manifest.tests
                     } else emptyList(),
+                    languagePackItems = if (extension is LanguagePackExtension) {
+                        extension.manifest.items
+                    } else emptyList(),
                 )
             )
         }
@@ -239,6 +244,11 @@ fun ExtensionEditScreen(extensionId: String?, type: ExtensionType) {
                 keyboards = state.components.k3Keyboards,
                 tests = state.components.k3Tests,
             )
+            ExtensionType.LANGUAGEPACK -> LanguagePackExtension.Manifest(
+                meta = state.meta,
+                dependencies = state.dependencies,
+                items = state.components.languagePackItems,
+            )
         }
         check(extensionId == null || extensionId == manifest.meta.id)
         scope.launch {
@@ -266,11 +276,13 @@ fun ExtensionEditScreen(extensionId: String?, type: ExtensionType) {
                 when (type) {
                     ExtensionType.THEME -> R.string.ext__editor__title_create_theme
                     ExtensionType.KEYBOARD3 -> R.string.ext__editor__title_create_keyboard
+                    ExtensionType.LANGUAGEPACK -> R.string.ext__editor__title_create_languagepack
                 }
             } else {
                 when (type) {
                     ExtensionType.THEME -> R.string.ext__editor__title_edit_theme
                     ExtensionType.KEYBOARD3 -> R.string.ext__editor__title_edit_keyboard
+                    ExtensionType.LANGUAGEPACK -> R.string.ext__editor__title_edit_languagepack
                 }
             }),
             previewFieldVisible = false,
@@ -341,6 +353,20 @@ fun ExtensionEditScreen(extensionId: String?, type: ExtensionType) {
                         }
                         ExtensionType.KEYBOARD3 -> {
                             //
+                        }
+                        ExtensionType.LANGUAGEPACK -> {
+                            ExtensionComponentListColumn(
+                                title = stringRes(R.string.settings__localization__language_pack_title),
+                                components = state.components.languagePackItems,
+                                onDeleteComponent = { component ->
+                                    editorState = state.copy(
+                                        components = state.components.copy(
+                                            languagePackItems = state.components.languagePackItems
+                                                .filter { it.id != component.id },
+                                        ),
+                                    )
+                                },
+                            )
                         }
                     }
                     is EditorState.Error -> {
@@ -427,6 +453,13 @@ fun ExtensionEditScreen(extensionId: String?, type: ExtensionType) {
                                         state.copy(
                                             components = state.components.copy(
                                                 k3Tests = state.components.k3Tests.plus(newComponent),
+                                            ),
+                                        )
+                                    }
+                                    is LanguagePackExtension.LanguagePackComponent -> {
+                                        state.copy(
+                                            components = state.components.copy(
+                                                languagePackItems = state.components.languagePackItems.plus(newComponent),
                                             ),
                                         )
                                     }

@@ -601,8 +601,8 @@ fun rememberPointerTracker(
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
     // TODO make configurable
-    val spaceScrubDeadZonePx = with(density) { 20.dp.toPx() }
-    val spaceScrubPxPerChar = with(density) { 16.dp.toPx() }
+    val spaceScrubDeadZonePx = with(density) { 10.dp.toPx() }
+    val spaceScrubPxPerChar = with(density) { 7.dp.toPx() }
 
     val pointerTracker = remember(touchKeyboard, showSimplePopups) {
         PointerTracker(

@@ -120,8 +120,9 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         if (lowerWord.isBlank()) {
             return SpellingResult.validWord()
         }
+        val language = dictionaryLanguageFor(subtype.primaryLocale)
         val dictionary = dictionaryFor(subtype)
-        if (dictionary.words.containsKey(lowerWord)) {
+        if (dictionary.words.containsKey(lowerWord) || isValidCompoundWord(lowerWord, dictionary, language)) {
             return SpellingResult.validWord()
         }
         val corrections = findClosestWords(lowerWord, dictionary, maxSuggestionCount)
@@ -145,8 +146,10 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             return emptyList()
         }
         val lowerWord = word.lowercase()
+        val language = dictionaryLanguageFor(subtype.primaryLocale)
         val dictionary = dictionaryFor(subtype)
-        val isKnownWord = dictionary.words.containsKey(lowerWord)
+        val isKnownWord = dictionary.words.containsKey(lowerWord) ||
+            isValidCompoundWord(lowerWord, dictionary, language)
         val matches = findClosestWords(lowerWord, dictionary, maxCandidateCount)
         if (matches.isEmpty()) {
             return emptyList()
@@ -166,6 +169,57 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 sourceProvider = this@LatinLanguageProvider,
             )
         }
+    }
+
+    /**
+     * German nouns compose new words by concatenating existing ones (optionally joined by a "Fugenelement" like
+     * "s"/"n"/"es"/"en"), e.g. "Box" + "Kämpfer" -> "Boxkämpfer". Since this is productive (new compounds are
+     * coined all the time), no fixed-size dictionary can ever list them all. Instead of flagging every such
+     * compound as a typo, we check whether an unknown word can be decomposed into 2-3 known dictionary words.
+     * Only attempted for German, since unrestricted compounding isn't a feature of English spelling.
+     */
+    private fun isValidCompoundWord(word: String, dictionary: LoadedDictionary, language: String): Boolean {
+        if (language != "de" || word.length < 6) {
+            return false
+        }
+        return canSplitIntoKnownWords(word, dictionary, partsUsed = 0)
+    }
+
+    private val fugenelemente = listOf("", "s", "n", "es", "en")
+
+    private fun canSplitIntoKnownWords(remainder: String, dictionary: LoadedDictionary, partsUsed: Int): Boolean {
+        if (partsUsed >= 3) {
+            return false
+        }
+        // Try the longest possible first part so we don't accidentally take the shorter of two valid readings.
+        for (end in remainder.length downTo 3) {
+            val part = remainder.substring(0, end)
+            if (!dictionary.words.containsKey(part)) {
+                continue
+            }
+            val rest = remainder.substring(end)
+            for (fuge in fugenelemente) {
+                if (!rest.startsWith(fuge)) {
+                    continue
+                }
+                val restAfterFuge = rest.substring(fuge.length)
+                if (restAfterFuge.isEmpty()) {
+                    // Only accept a bare known word as the *whole* compound if we already split off at least once.
+                    if (partsUsed >= 1) return true
+                    continue
+                }
+                if (restAfterFuge.length < 3) {
+                    continue
+                }
+                if (dictionary.words.containsKey(restAfterFuge)) {
+                    return true
+                }
+                if (canSplitIntoKnownWords(restAfterFuge, dictionary, partsUsed + 1)) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /**

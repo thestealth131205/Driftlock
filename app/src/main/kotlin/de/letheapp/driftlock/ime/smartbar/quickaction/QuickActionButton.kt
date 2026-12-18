@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.patrickgold.compose.tooltip.PlainTooltip
+import dev.patrickgold.jetpref.datastore.model.collectAsState
+import de.letheapp.driftlock.app.FlorisPreferenceStore
 import de.letheapp.driftlock.ime.keyboard3.ImeActions
 import de.letheapp.driftlock.ime.keyboard3.LocalImeController
 import de.letheapp.driftlock.ime.keyboard3.ui.Display3
@@ -56,6 +58,13 @@ fun QuickActionButton(
     }
     val derivedEnabledState by rememberDerivedEnabledState(descriptor)
     val isEnabled = type != QuickActionBarType.EDITOR_TILE && derivedEnabledState
+    val prefs by FlorisPreferenceStore
+    val autoCorrectEnabled by prefs.correction.autoCorrectEnabled.collectAsState()
+    val isActive = when (descriptor) {
+        ImeActions.ToggleAutocorrect -> autoCorrectEnabled
+        ImeActions.TogglePersonalizedLearning -> imeState.flags.isIncognitoMode
+        else -> false
+    }
     val elementName = when (type) {
         QuickActionBarType.INTERACTIVE_BUTTON -> FlorisImeUi.SmartbarActionKey
         QuickActionBarType.INTERACTIVE_TILE -> FlorisImeUi.SmartbarActionTile
@@ -67,6 +76,7 @@ fun QuickActionButton(
             elementName = elementName,
             output = descriptor,
             isEnabled = isEnabled,
+            isActive = isActive,
             modifier = modifier.aspectRatio(1f),
         ) { display ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -563,6 +563,24 @@ class ImeController(
                 ImeActions.ToggleCompactLayout -> windowController?.actions?.toggleCompactLayout()
                 ImeActions.ToggleFloatingWindow -> windowController?.actions?.toggleFloatingWindow()
                 ImeActions.ToggleResizeMode -> windowController?.editor?.toggleEnabled()
+                ImeActions.ToggleAutocorrect -> {
+                    prefs.correction.autoCorrectEnabled.set(!prefs.correction.autoCorrectEnabled.get())
+                }
+                ImeActions.TogglePersonalizedLearning -> {
+                    val forced = !prefs.suggestion.forceIncognitoModeFromDynamic.get()
+                    prefs.suggestion.forceIncognitoModeFromDynamic.set(forced)
+                    state = state.copy(
+                        flags = state.flags.withIncognitoMode(
+                            when (prefs.suggestion.incognitoMode.get()) {
+                                IncognitoMode.FORCE_OFF -> false
+                                IncognitoMode.FORCE_ON -> true
+                                IncognitoMode.DYNAMIC_ON_OFF -> {
+                                    state.editor.info.imeOptions.flagNoPersonalizedLearning || forced
+                                }
+                            }
+                        ),
+                    )
+                }
                 ImeActions.CompactLayoutToLeft -> windowController?.actions?.compactLayoutToLeft()
                 ImeActions.CompactLayoutToRight -> windowController?.actions?.compactLayoutToRight()
                 ImeActions.ExternalVoiceInput -> FlorisImeService.switchToVoiceInputMethod()

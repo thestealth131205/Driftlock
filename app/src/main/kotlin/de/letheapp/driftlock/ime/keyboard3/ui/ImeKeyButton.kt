@@ -56,9 +56,10 @@ fun ImeKeyButton(
     elementName: String? = null,
     output: K3StringOrDescriptor,
     isEnabled: Boolean = true,
+    isActive: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    ImeKeyButton(elementName, output, isEnabled, modifier) { display ->
+    ImeKeyButton(elementName, output, isEnabled, isActive, modifier) { display ->
         Display3(
             modifier = Modifier.fillMaxHeight(),
             display = display,
@@ -71,6 +72,7 @@ fun ImeKeyButton(
     elementName: String? = null,
     output: K3StringOrDescriptor,
     isEnabled: Boolean = true,
+    isActive: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.(K3StringOrDescriptor) -> Unit,
 ) {
@@ -101,6 +103,7 @@ fun ImeKeyButton(
     val selector = when {
         isPressed -> SnyggSelector.PRESSED
         !isEnabled -> SnyggSelector.DISABLED
+        isActive -> SnyggSelector.FOCUS
         else -> SnyggSelector.NONE
     }
 

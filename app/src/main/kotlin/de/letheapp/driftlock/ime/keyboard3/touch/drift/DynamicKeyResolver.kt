@@ -34,7 +34,8 @@ object DynamicKeyResolver {
             val bounds = key.hitbox
             val radiusX = (bounds.width / 2f).takeIf { it > 0f } ?: KeyRadius.FallbackEstimate.x
             val radiusY = (bounds.height / 2f).takeIf { it > 0f } ?: KeyRadius.FallbackEstimate.y
-            val offset = key.representativeChar()?.let { offsetStore?.getOffset(it) } ?: OffsetVector.Zero
+            val radius = KeyRadius(radiusX, radiusY)
+            val offset = key.representativeChar()?.let { offsetStore?.getOffset(it, radius) } ?: OffsetVector.Zero
             val dx = (position.x - (bounds.center.x + offset.dx)) / radiusX
             val dy = (position.y - (bounds.center.y + offset.dy)) / radiusY
             val distance = dx * dx + dy * dy

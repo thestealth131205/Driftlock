@@ -26,7 +26,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.abs
 
-/** A dx/dy deviation in normalized layer coordinates (same space as [de.letheapp.driftlock.ime.keyboard3.touch.TouchKey.hitbox]). */
+/**
+ * A dx/dy deviation expressed as a fraction of the key radius it was measured against (not an absolute
+ * layer-coordinate offset). Storing it radius-relative means it keeps meaning when the keyboard is resized or
+ * its key geometry changes (compact mode, floating window) - [getOffset] re-scales it against whatever radius
+ * is current at read time instead of silently over/under-correcting against a radius that no longer applies.
+ */
 @Serializable
 data class OffsetVector(val dx: Float = 0f, val dy: Float = 0f) {
     operator fun times(factor: Float) = OffsetVector(dx * factor, dy * factor)
@@ -39,8 +44,8 @@ data class OffsetVector(val dx: Float = 0f, val dy: Float = 0f) {
 /** Half-width/half-height of a key in normalized layer coordinates. */
 data class KeyRadius(val x: Float, val y: Float) {
     companion object {
-        // Rough fallback for a single-letter key on a typical phone-portrait layout, used only when restoring
-        // persisted offsets at startup, before the real keyboard geometry for the active layout is known.
+        // Rough fallback for a single-letter key, only used if a radius of zero would otherwise cause a
+        // division by zero (e.g. a key with degenerate bounds).
         val FallbackEstimate = KeyRadius(0.05f, 0.07f)
     }
 }
@@ -83,26 +88,38 @@ class KeyOffsetStore(
             history[char] = samples.takeLast(maxHistory).toMutableList()
         }
         for ((char, samples) in history) {
-            recompute(char, samples, KeyRadius.FallbackEstimate)
+            recompute(char, samples)
         }
     }
 
-    /** Returns the currently active offset for [char], or [OffsetVector.Zero] if not enough samples yet. */
-    fun getOffset(char: Char): OffsetVector = activeOffsets[char] ?: OffsetVector.Zero
+    /**
+     * Returns the currently active offset for [char] in absolute layer coordinates, scaled against [keyRadius] -
+     * the half-width/half-height of the key as currently laid out. Pass the radius of the key the caller is
+     * about to apply the offset to, so the correction stays proportionate even if the keyboard's geometry has
+     * changed (resize, compact mode, floating window) since the offset was learned.
+     */
+    fun getOffset(char: Char, keyRadius: KeyRadius): OffsetVector {
+        val fraction = activeOffsets[char] ?: return OffsetVector.Zero
+        return OffsetVector(fraction.dx * keyRadius.x, fraction.dy * keyRadius.y)
+    }
 
     /**
      * Records a new raw touch-vs-visual-center deviation for [char]. [keyRadius] is the half-width/half-height
-     * of the key the sample was measured against, used to scale the MAD-damping and clamping thresholds.
+     * of the key the sample was measured against; the raw deviation is converted to a fraction of this radius
+     * before being stored, so samples recorded against different key geometries remain comparable.
      */
     fun recordSample(char: Char, raw: OffsetVector, keyRadius: KeyRadius) {
+        val radiusX = keyRadius.x.takeIf { it > 0f } ?: KeyRadius.FallbackEstimate.x
+        val radiusY = keyRadius.y.takeIf { it > 0f } ?: KeyRadius.FallbackEstimate.y
+        val fraction = OffsetVector(raw.dx / radiusX, raw.dy / radiusY)
         val samples = history.getOrPut(char) { mutableListOf() }
-        samples.add(raw)
+        samples.add(fraction)
         while (samples.size > maxHistory) samples.removeAt(0)
-        recompute(char, samples, keyRadius)
+        recompute(char, samples)
         persist()
     }
 
-    private fun recompute(char: Char, samples: List<OffsetVector>, keyRadius: KeyRadius) {
+    private fun recompute(char: Char, samples: List<OffsetVector>) {
         if (samples.size < minSamples) {
             activeOffsets.remove(char)
             return
@@ -112,14 +129,12 @@ class KeyOffsetStore(
         val madX = median(samples.map { abs(it.dx - medianDx) })
         val madY = median(samples.map { abs(it.dy - medianDy) })
         var offset = OffsetVector(medianDx, medianDy)
-        if (madX > keyRadius.x * madDampingThresholdFraction || madY > keyRadius.y * madDampingThresholdFraction) {
+        if (madX > madDampingThresholdFraction || madY > madDampingThresholdFraction) {
             offset *= madDampingFactor
         }
-        val maxDx = keyRadius.x * maxOffsetFraction
-        val maxDy = keyRadius.y * maxOffsetFraction
         activeOffsets[char] = OffsetVector(
-            dx = offset.dx.coerceIn(-maxDx, maxDx),
-            dy = offset.dy.coerceIn(-maxDy, maxDy),
+            dx = offset.dx.coerceIn(-maxOffsetFraction, maxOffsetFraction),
+            dy = offset.dy.coerceIn(-maxOffsetFraction, maxOffsetFraction),
         )
     }
 

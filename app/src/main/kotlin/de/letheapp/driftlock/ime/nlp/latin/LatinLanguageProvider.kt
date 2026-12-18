@@ -19,6 +19,7 @@ package de.letheapp.driftlock.ime.nlp.latin
 import android.content.Context
 import de.letheapp.driftlock.appContext
 import de.letheapp.driftlock.ime.core.Subtype
+import de.letheapp.driftlock.ime.dictionary.DictionaryManager
 import de.letheapp.driftlock.ime.nlp.SpellingProvider
 import de.letheapp.driftlock.ime.nlp.SpellingResult
 import de.letheapp.driftlock.ime.nlp.SuggestionCandidate
@@ -67,7 +68,15 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     override val providerId = ProviderId
 
     override suspend fun create() {
-        // Here we initialize our provider, set up all things which are not language dependent.
+        // Needed so words a user explicitly kept (see notifySuggestionAccepted / ImeController.emitCompletion's
+        // raw-typed-word path) are respected by isKnownWordIn below; otherwise the DB stays unopened and every
+        // lookup against it silently misses.
+        DictionaryManager.default().loadUserDictionariesIfNecessary()
+    }
+
+    /** True if [word] is in the user's personal (Floris) dictionary for [locale], i.e. explicitly kept before. */
+    private fun isPersonalWord(word: String, locale: FlorisLocale): Boolean {
+        return DictionaryManager.default().spell(word, locale)
     }
 
     /**
@@ -122,7 +131,9 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         }
         val language = dictionaryLanguageFor(subtype.primaryLocale)
         val dictionary = dictionaryFor(subtype)
-        if (dictionary.words.containsKey(lowerWord) || isValidCompoundWord(lowerWord, dictionary, language)) {
+        if (dictionary.words.containsKey(lowerWord) || isValidCompoundWord(lowerWord, dictionary, language) ||
+            isPersonalWord(lowerWord, subtype.primaryLocale)
+        ) {
             return SpellingResult.validWord()
         }
         val corrections = findClosestWords(lowerWord, dictionary, maxSuggestionCount)
@@ -149,7 +160,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         val language = dictionaryLanguageFor(subtype.primaryLocale)
         val dictionary = dictionaryFor(subtype)
         val isKnownWord = dictionary.words.containsKey(lowerWord) ||
-            isValidCompoundWord(lowerWord, dictionary, language)
+            isValidCompoundWord(lowerWord, dictionary, language) ||
+            isPersonalWord(lowerWord, subtype.primaryLocale)
         val matches = findClosestWords(lowerWord, dictionary, maxCandidateCount)
         if (matches.isEmpty()) {
             return emptyList()

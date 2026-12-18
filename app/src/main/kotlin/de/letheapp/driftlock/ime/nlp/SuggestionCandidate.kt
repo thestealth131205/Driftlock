@@ -111,6 +111,13 @@ data class WordSuggestionCandidate(
     override val isEligibleForAutoCommit: Boolean = false,
     override val isEligibleForUserRemoval: Boolean = true,
     override val sourceProvider: SuggestionProvider? = null,
+    /**
+     * True if this candidate represents exactly what the user actually typed (not a correction/completion
+     * from a dictionary). Always shown first in the candidate bar, see [de.letheapp.driftlock.ime.nlp.NlpManager.suggest].
+     * Tapping it keeps the word as typed and remembers it in the personal (Floris user) dictionary, see
+     * [de.letheapp.driftlock.ime.keyboard3.ImeController.emitCompletion].
+     */
+    val isRawTypedWord: Boolean = false,
 ) : SuggestionCandidate {
     override val icon: ImageVector? = null
 }

@@ -219,13 +219,32 @@ class NlpManager(context: Context) {
                     emptyList()
                 }
                 else -> {
-                    getSuggestionProvider(subtype).suggest(
+                    val provider = getSuggestionProvider(subtype)
+                    val providerSuggestions = provider.suggest(
                         subtype = subtype,
                         content = content,
                         maxCandidateCount = 8,
                         allowPossiblyOffensive = !prefs.suggestion.blockPossiblyOffensive.get(),
                         isPrivateSession = false // TODO keyboardManager.activeState.isIncognitoMode,
                     )
+                    // The first candidate in the bar must always be exactly what the user typed, never a
+                    // correction/completion - so a wrongly "corrected" word can be kept as-is with one tap
+                    // instead of always landing on the (possibly unwanted) top dictionary suggestion.
+                    val rawTypedWord = content.compositionText?.toString()?.takeIf { it.isNotBlank() }
+                    if (rawTypedWord != null) {
+                        buildList {
+                            add(
+                                WordSuggestionCandidate(
+                                    text = rawTypedWord,
+                                    isRawTypedWord = true,
+                                    sourceProvider = provider,
+                                )
+                            )
+                            addAll(providerSuggestions.filterNot { it.text.toString().equals(rawTypedWord, ignoreCase = true) })
+                        }
+                    } else {
+                        providerSuggestions
+                    }
                 }
             }
             val historySuggestions = when {

@@ -28,6 +28,9 @@ import de.letheapp.driftlock.ime.ImeUiMode
 import de.letheapp.driftlock.ime.clipboard.ClipboardManager
 import de.letheapp.driftlock.ime.clipboard.provider.ClipboardItem
 import de.letheapp.driftlock.ime.clipboard.provider.ItemType
+import de.letheapp.driftlock.ime.dictionary.DictionaryManager
+import de.letheapp.driftlock.ime.dictionary.FREQUENCY_DEFAULT
+import de.letheapp.driftlock.ime.dictionary.UserDictionaryEntry
 import de.letheapp.driftlock.ime.editor.FlorisEditorInfo
 import de.letheapp.driftlock.ime.editor.ImeOptions
 import de.letheapp.driftlock.ime.editor.InputAttributes
@@ -46,6 +49,7 @@ import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionType
 import de.letheapp.driftlock.ime.nlp.BreakIterators
 import de.letheapp.driftlock.ime.nlp.ClipboardSuggestionCandidate
 import de.letheapp.driftlock.ime.nlp.SuggestionCandidate
+import de.letheapp.driftlock.ime.nlp.WordSuggestionCandidate
 import de.letheapp.driftlock.ime.text.key.KeyVariation
 import de.letheapp.driftlock.lib.FlorisLocale
 import de.letheapp.driftlock.lib.devtools.flogDebug
@@ -564,11 +568,12 @@ class ImeController(
                 ImeActions.ToggleFloatingWindow -> windowController?.actions?.toggleFloatingWindow()
                 ImeActions.ToggleResizeMode -> windowController?.editor?.toggleEnabled()
                 ImeActions.ToggleAutocorrect -> {
-                    prefs.correction.autoCorrectEnabled.set(!prefs.correction.autoCorrectEnabled.get())
+                    val newValue = !prefs.correction.autoCorrectEnabled.get()
+                    scope.launch { prefs.correction.autoCorrectEnabled.set(newValue) }
                 }
                 ImeActions.TogglePersonalizedLearning -> {
                     val forced = !prefs.suggestion.forceIncognitoModeFromDynamic.get()
-                    prefs.suggestion.forceIncognitoModeFromDynamic.set(forced)
+                    scope.launch { prefs.suggestion.forceIncognitoModeFromDynamic.set(forced) }
                     state = state.copy(
                         flags = state.flags.withIncognitoMode(
                             when (prefs.suggestion.incognitoMode.get()) {
@@ -806,6 +811,9 @@ class ImeController(
             if (text.isNotBlank()) {
                 wordCommitEvents.tryEmit(text)
                 recordUrlOrEmailHistoryIfMatch(text)
+                if (candidate is WordSuggestionCandidate && candidate.isRawTypedWord) {
+                    rememberInPersonalDictionary(text)
+                }
             }
             return true
         }
@@ -814,6 +822,25 @@ class ImeController(
         private fun recordUrlOrEmailHistoryIfMatch(text: String) {
             if (NetworkUtils.isUrl(text) || NetworkUtils.isEmailAddress(text)) {
                 urlEmailHistoryStore.record(text)
+            }
+        }
+
+        /**
+         * Saves [word] to the personal (Floris user) dictionary for the active subtype's locale, so the
+         * autocorrect engine (see [de.letheapp.driftlock.ime.nlp.latin.LatinLanguageProvider.isPersonalWord])
+         * treats it as a known word from now on instead of repeatedly "correcting" it away. Triggered when the
+         * user taps the raw-typed-word candidate (always first in the bar) to explicitly keep a word the
+         * dictionary didn't recognize.
+         */
+        private fun rememberInPersonalDictionary(word: String) {
+            val locale = subtypeManager.activeSubtype.primaryLocale
+            val dictionaryManager = DictionaryManager.default()
+            scope.launch(Dispatchers.IO) {
+                dictionaryManager.loadUserDictionariesIfNecessary()
+                val dao = dictionaryManager.florisUserDictionaryDao() ?: return@launch
+                if (dao.queryExact(word, locale).isEmpty()) {
+                    dao.insert(UserDictionaryEntry(id = 0, word = word, freq = FREQUENCY_DEFAULT, locale = locale.localeTag(), shortcut = null))
+                }
             }
         }
 

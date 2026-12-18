@@ -48,6 +48,7 @@ import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
 import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionType
 import de.letheapp.driftlock.ime.nlp.BreakIterators
 import de.letheapp.driftlock.ime.nlp.ClipboardSuggestionCandidate
+import de.letheapp.driftlock.ime.nlp.EmojiSuggestionCandidate
 import de.letheapp.driftlock.ime.nlp.SuggestionCandidate
 import de.letheapp.driftlock.ime.nlp.WordSuggestionCandidate
 import de.letheapp.driftlock.ime.text.key.KeyVariation
@@ -111,6 +112,7 @@ class ImeController(
     private val subtypeManager by lazy { FlorisApplication.getHack().subtypeManager.value }
     val keyOffsetStore by lazy { FlorisApplication.getHack().keyOffsetStore.value }
     private val urlEmailHistoryStore by lazy { FlorisApplication.getHack().urlEmailHistoryStore.value }
+    private val emojiUsageStore by lazy { FlorisApplication.getHack().emojiUsageStore.value }
 
     // Emits the word that was just finalized (autocorrected, left as-typed at a word boundary, or replaced by
     // tapping a suggestion), so PointerTracker can retroactively align its raw per-touch samples for that word
@@ -717,10 +719,25 @@ class ImeController(
             scope.launch {
                 candidate.sourceProvider?.notifySuggestionAccepted(subtypeManager.activeSubtype, candidate)
             }
-            when (candidate) {
-                is ClipboardSuggestionCandidate -> emitClipboardItem(candidate.clipboardItem)
+            when {
+                candidate is ClipboardSuggestionCandidate -> emitClipboardItem(candidate.clipboardItem)
+                candidate is EmojiSuggestionCandidate && candidate.isContextFavorite -> {
+                    emitText(candidate.emoji.value.asK3String())
+                }
                 else -> emitCompletion(candidate)
             }
+            if (candidate is EmojiSuggestionCandidate) {
+                noteEmojiUsed(candidate.emoji.value)
+            }
+        }
+
+        /**
+         * Counts [emoji] for the current app/text field in [emojiUsageStore], so it gets suggested again next time
+         * the user types there. Skipped in incognito mode, like the rest of the personalized learning.
+         */
+        fun noteEmojiUsed(emoji: String) {
+            if (state.flags.isIncognitoMode || !prefs.emoji.contextSuggestionEnabled.get()) return
+            emojiUsageStore.record(state.editor.info, emoji)
         }
 
         fun emitClipboardItem(item: ClipboardItem?): Boolean {

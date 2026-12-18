@@ -173,6 +173,11 @@ data class EmojiSuggestionCandidate(
     override val isEligibleForUserRemoval: Boolean = false,
     override val icon: ImageVector? = null,
     override val sourceProvider: SuggestionProvider? = null,
+    /**
+     * True for the per-app/per-field favorites from EmojiUsageStore: these are inserted at the cursor instead of
+     * replacing the word being composed (unlike emoji search results, which replace their ":query").
+     */
+    val isContextFavorite: Boolean = false,
 ) : SuggestionCandidate {
     override val text = emoji.value
     override val secondaryText = if (showName) emoji.name else null

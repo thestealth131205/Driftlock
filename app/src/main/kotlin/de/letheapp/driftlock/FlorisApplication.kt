@@ -40,6 +40,7 @@ import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordCalibrationSession
 import de.letheapp.driftlock.ime.media.emoji.FlorisEmojiCompat
 import de.letheapp.driftlock.ime.nlp.NlpManager
+import de.letheapp.driftlock.ime.nlp.history.EmojiUsageStore
 import de.letheapp.driftlock.ime.nlp.history.UrlEmailHistoryStore
 import de.letheapp.driftlock.ime.text.gestures.GlideTypingManager
 import de.letheapp.driftlock.ime.theme.SystemThemeMode
@@ -95,6 +96,7 @@ class FlorisApplication : Application() {
     val keyOffsetStore = lazy { KeyOffsetStore() }
     val wordCalibrationSession = lazy { WordCalibrationSession() }
     val urlEmailHistoryStore = lazy { UrlEmailHistoryStore() }
+    val emojiUsageStore = lazy { EmojiUsageStore() }
 
     override fun onCreate() {
         super.onCreate()
@@ -207,3 +209,5 @@ fun Context.nlpManager() = this.inferFlorisApplication().nlpManager
 fun Context.subtypeManager() = this.inferFlorisApplication().subtypeManager
 
 fun Context.urlEmailHistoryStore() = this.inferFlorisApplication().urlEmailHistoryStore
+
+fun Context.emojiUsageStore() = this.inferFlorisApplication().emojiUsageStore

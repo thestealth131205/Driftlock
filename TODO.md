@@ -221,3 +221,20 @@ Zwei getrennte Vorhaben, beide als neue Vorschlagsquellen zusätzlich zum besteh
 - Konkrete Geschwindigkeits-/Beschleunigungskurve für das Cursor-Scrubbing: gibt es eine Wunschvorgabe, oder durch Ausprobieren/Tuning festlegen (Phase 4)?
 - Übersetzungs-Backend (Phase 5): On-Device (z. B. ML Kit, offline, datenschutzfreundlicher) oder Cloud-Dienst (mehr Sprachen/Qualität, aber API-Key + Datenschutz-Abwägung)?
 - Übersetzen-Funktion (Phase 5): nur DE↔EN oder von Anfang an mehrsprachig?
+
+## Phase 13 — Lieblings-Emojis pro App/Textfeld (umgesetzt 2026-12-19, noch nicht gebaut)
+
+- [x] `ime/nlp/history/EmojiUsageStore.kt`: zählt jedes eingefügte Emoji doppelt — pro Textfeld (Paket + `fieldId` + `fieldName` + Hint) und pro App (Fallback, wenn das Feld selbst noch nichts gelernt hat). Ranking nach Häufigkeit, bei Gleichstand nach letzter Nutzung. Max. 150 Kontexte / 24 Emojis pro Kontext, persistiert im NoBackup-Store (`internal__emoji_usage_history`).
+- [x] Erfasst an allen Einfüge-Wegen: Emoji-Palette (`EmojiPaletteView`) und angetippte Emoji-Vorschläge (`ImeController.emitCandidate`). Nicht im Inkognito-Modus.
+- [x] `NlpManager.suggest()`: zwischen zwei Wörtern bis zu 5 Lieblings-Emojis vorne in der Leiste, beim Tippen eines Worts 2 direkt hinter Rohwort + Top-Korrekturen. Nicht in Passwort-/Zahlen-/Telefonfeldern. Antippen fügt das Emoji am Cursor ein, statt das Wort zu ersetzen (`EmojiSuggestionCandidate.isContextFavorite`).
+- [x] Einstellungen → Medien: Schalter „Lieblings-Emojis vorschlagen" (Default an) + „Emoji-Nutzung pro App löschen".
+- Offen: Compose-basierte Textfelder liefern oft keine eindeutige `fieldId` — dort greift praktisch die App-weite Statistik.
+
+## Phase 14 — Design-Editor (umgesetzt 2026-12-19, noch nicht gebaut)
+
+- [x] Einstellungen → Design → „Design-Editor" (`app/settings/theme/KeyDesignScreen.kt`, Route `Settings.KeyDesign`): Tastenhintergrund, Schriftfarbe, Symbolfarbe, Hintergrundbild + Tasten-Deckkraft über dem Bild, „Zurücksetzen". Vorschaufeld zum direkten Ausprobieren.
+- [x] Neue Prefs `theme.keyBackgroundColor/keyTextColor/keySymbolColor/keyboardBackgroundImage/keyOpacityOverImage` (nicht gesetzt = Design-Standard).
+- [x] `FlorisImeTheme.withKeyDesignOverrides()`: patcht alle `key`-Regeln des aktiven Stylesheets. Enter-Taste (Hintergrund `--primary*`) behält die Akzentfarbe, Caps-Lock-Hervorhebung (`--secondary*`) bleibt sichtbar. Gedrückt-Zustand = abgedunkelte Variante.
+- [x] Symbolfarbe getrennt von Schriftfarbe: neuer `tint`-Parameter in `SnyggIcon` (lib/snygg), gesetzt über `LocalKeySymbolColor` nur innerhalb der Tasten (`ImeKeyboardBox`) — Smartbar-Icons behalten ihre Akzent-Statusanzeige.
+- [x] Hintergrundbild: per Photo-Picker gewählt, nach `filesDir/keyboard_background/` kopiert, in `ImeKeyboardBox` als ein Bild über die gesamte Tastenfläche (ContentScale.Crop) hinter die Tasten gelegt; Tasten werden dabei halbtransparent (Default 45 %).
+- Offen: Bei Material-You-Designs sind die Tastenfarben dynamisch (keine festen Hex-Werte) — dort greift die Deckkraft nur, wenn zusätzlich eine eigene Tastenfarbe gesetzt ist.

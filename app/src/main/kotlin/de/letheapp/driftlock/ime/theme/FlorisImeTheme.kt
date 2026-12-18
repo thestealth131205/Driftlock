@@ -24,7 +24,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.isUnspecified
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
@@ -33,12 +35,17 @@ import de.letheapp.driftlock.app.FlorisPreferenceStore
 import de.letheapp.driftlock.ime.keyboard3.LocalImeController
 import de.letheapp.driftlock.ime.window.LocalWindowController
 import dev.patrickgold.jetpref.datastore.model.collectAsState
+import org.florisboard.lib.snygg.Snygg
 import org.florisboard.lib.snygg.SnyggAnnotationRule
+import org.florisboard.lib.snygg.SnyggElementRule
+import org.florisboard.lib.snygg.SnyggSelector
 import org.florisboard.lib.snygg.SnyggSinglePropertySetEditor
 import org.florisboard.lib.snygg.SnyggStylesheet
 import org.florisboard.lib.snygg.ui.ProvideSnyggTheme
 import org.florisboard.lib.snygg.ui.rememberSnyggTheme
+import org.florisboard.lib.snygg.value.SnyggDefinedVarValue
 import org.florisboard.lib.snygg.value.SnyggStaticColorValue
+import org.florisboard.lib.snygg.value.SnyggValue
 
 /**
  * CSS-custom-property-like variable names in the `@defines` block that drive the primary
@@ -83,6 +90,90 @@ private fun Color.darkenedVariant(): Color {
     return Color(blended)
 }
 
+/**
+ * User overrides from the DriftLock design editor (Settings → Theme → Design editor).
+ * [Color.Unspecified] means "keep the theme's own value"; [keyOpacity] < 1 is only used while a
+ * keyboard background image is set, so the image (drawn behind all keys) shines through.
+ */
+data class KeyDesignOverrides(
+    val keyBackground: Color = Color.Unspecified,
+    val keyText: Color = Color.Unspecified,
+    val keySymbol: Color = Color.Unspecified,
+    val keyOpacity: Float = 1f,
+) {
+    val isEmpty: Boolean
+        get() = keyBackground.isUnspecified && keyText.isUnspecified && keyOpacity >= 1f
+}
+
+/**
+ * Applies [overrides] to every `key` rule of [this] stylesheet:
+ * - background: replaced by the custom key color (pressed rules get a darkened variant), except for
+ *   accent keys (Enter) whose background refers to `--primary*` — those keep following the accent color.
+ * - foreground (label text): replaced by the custom text color, except for rules using `--secondary*`
+ *   (e.g. the caps-lock highlight), which stay a status indicator.
+ * - opacity: multiplied into every resolved key background while a background image is active.
+ *
+ * Symbol (icon) color can't be expressed here, because Snygg uses `foreground` for both text and icons;
+ * it is applied as a tint in [de.letheapp.driftlock.ime.keyboard3.ui.Icon3] via [LocalKeySymbolColor].
+ */
+private fun SnyggStylesheet.withKeyDesignOverrides(overrides: KeyDesignOverrides): SnyggStylesheet {
+    if (overrides.isEmpty) return this
+    val editor = this.edit()
+    val defines = (editor.rules[SnyggAnnotationRule.Defines] as? SnyggSinglePropertySetEditor)?.properties
+        ?: emptyMap()
+
+    fun SnyggValue?.varKey(): String? = (this as? SnyggDefinedVarValue)?.key
+    fun SnyggValue?.resolveColor(): Color? = when (this) {
+        is SnyggStaticColorValue -> color
+        is SnyggDefinedVarValue -> (defines[key] as? SnyggStaticColorValue)?.color
+        else -> null
+    }
+
+    for ((rule, propertySet) in editor.rules) {
+        if (rule !is SnyggElementRule || rule.elementName != FlorisImeUi.Key.elementName) continue
+        val properties = (propertySet as? SnyggSinglePropertySetEditor)?.properties ?: continue
+
+        val background = properties[Snygg.Background]
+        val isAccentKey = background.varKey()?.startsWith(PrimaryVar) == true
+        var newBackground = when {
+            !isAccentKey && overrides.keyBackground.isSpecified -> {
+                if (rule.selector == SnyggSelector.PRESSED) {
+                    overrides.keyBackground.darkenedVariant()
+                } else {
+                    overrides.keyBackground
+                }
+            }
+            overrides.keyOpacity < 1f -> background.resolveColor()
+            else -> null
+        }
+        if (newBackground != null && overrides.keyOpacity < 1f) {
+            newBackground = newBackground.copy(alpha = newBackground.alpha * overrides.keyOpacity)
+        }
+        if (newBackground != null) {
+            properties[Snygg.Background] = SnyggStaticColorValue(newBackground)
+        }
+
+        val foreground = properties[Snygg.Foreground]
+        val isStatusForeground = foreground.varKey()?.startsWith("--secondary") == true
+        if (overrides.keyText.isSpecified && !isStatusForeground &&
+            (foreground != null || rule.attributes.isEmpty())
+        ) {
+            properties[Snygg.Foreground] = SnyggStaticColorValue(overrides.keyText)
+        }
+    }
+    return editor.build()
+}
+
+/** Active design-editor overrides, provided for the whole IME UI. */
+val LocalKeyDesignOverrides = staticCompositionLocalOf { KeyDesignOverrides() }
+
+/**
+ * Tint for symbol (icon) keys chosen in the design editor. Only provided inside keyboard key boxes
+ * (not the Smartbar, whose icons use the accent color as on/off status) and consumed by
+ * [de.letheapp.driftlock.ime.keyboard3.ui.Icon3]. [Color.Unspecified] = theme foreground.
+ */
+val LocalKeySymbolColor = staticCompositionLocalOf { Color.Unspecified }
+
 @Composable
 fun FlorisImeTheme(content: @Composable () -> Unit) {
     val imeController = LocalImeController.current
@@ -91,14 +182,33 @@ fun FlorisImeTheme(content: @Composable () -> Unit) {
 
     val prefs by FlorisPreferenceStore
     val accentColor by prefs.theme.accentColor.collectAsState()
+    val keyBackgroundColor by prefs.theme.keyBackgroundColor.collectAsState()
+    val keyTextColor by prefs.theme.keyTextColor.collectAsState()
+    val keySymbolColor by prefs.theme.keySymbolColor.collectAsState()
+    val keyboardBackgroundImage by prefs.theme.keyboardBackgroundImage.collectAsState()
+    val keyOpacityOverImage by prefs.theme.keyOpacityOverImage.collectAsState()
+    val keyDesignOverrides = remember(
+        keyBackgroundColor, keyTextColor, keySymbolColor, keyboardBackgroundImage, keyOpacityOverImage,
+    ) {
+        KeyDesignOverrides(
+            keyBackground = keyBackgroundColor,
+            keyText = keyTextColor,
+            keySymbol = keySymbolColor,
+            keyOpacity = if (keyboardBackgroundImage.isNotBlank()) {
+                (keyOpacityOverImage / 100f).coerceIn(0f, 1f)
+            } else 1f,
+        )
+    }
 
     val activeTheme by themeController.effectiveTheme.collectAsState()
 
     val assetResolver = remember(activeTheme) {
         FlorisAssetResolver(activeTheme)
     }
-    val effectiveStylesheet = remember(activeTheme, accentColor) {
-        activeTheme.stylesheet.withAccentColorOverride(accentColor)
+    val effectiveStylesheet = remember(activeTheme, accentColor, keyDesignOverrides) {
+        activeTheme.stylesheet
+            .withAccentColorOverride(accentColor)
+            .withKeyDesignOverrides(keyDesignOverrides)
     }
     val snyggTheme = rememberSnyggTheme(effectiveStylesheet, assetResolver)
     val windowSpec by windowController.activeWindowSpec.collectAsState()
@@ -117,6 +227,7 @@ fun FlorisImeTheme(content: @Composable () -> Unit) {
     MaterialTheme {
         CompositionLocalProvider(
             LocalTextStyle provides TextStyle.Default,
+            LocalKeyDesignOverrides provides keyDesignOverrides,
         ) {
             ProvideSnyggTheme(
                 snyggTheme = snyggTheme,

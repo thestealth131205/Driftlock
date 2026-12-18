@@ -21,7 +21,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
@@ -58,13 +60,14 @@ fun SnyggIcon(
     modifier: Modifier = Modifier,
     imageVector: ImageVector,
     contentDescription: String? = null,
+    tint: Color = Color.Unspecified,
 ) {
     ProvideSnyggStyle(elementName, attributes, selector) { style ->
         Icon(
             modifier = modifier.snyggIconSize(style),
             imageVector = imageVector,
             contentDescription = contentDescription,
-            tint = style.foreground(),
+            tint = tint.takeOrElse { style.foreground() },
         )
     }
 }

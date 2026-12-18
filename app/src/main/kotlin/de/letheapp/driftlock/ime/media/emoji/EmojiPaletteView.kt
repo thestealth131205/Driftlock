@@ -198,6 +198,7 @@ fun EmojiPaletteView(
                 scope.launch {
                     imeController.updateState {
                         emitText(emoji.value.asK3String())
+                        noteEmojiUsed(emoji.value)
                     }
                     EmojiHistoryHelper.markEmojiUsed(prefs, emoji)
                 }

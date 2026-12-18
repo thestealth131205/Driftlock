@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Shop
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Icon
@@ -94,7 +95,7 @@ fun ThemeScreen() {
         ScrollableScreenColumn(contentPadding) {
             SegmentedListColumn {
                 val countOffset = if (mode == PreferredThemeMode.FOLLOW_TIME) 2 else 0
-                val count = 4 + countOffset
+                val count = 5 + countOffset
                 ListPreference(
                     prefs.theme.mode,
                     shapes = ListItemDefaults.segmentedShapes(0, count),
@@ -152,6 +153,13 @@ fun ThemeScreen() {
                             it
                         }
                     },
+                )
+                Preference(
+                    shapes = ListItemDefaults.segmentedShapes(4 + countOffset, count),
+                    icon = Icons.Default.Palette,
+                    title = stringRes(R.string.settings__key_design__title),
+                    summary = stringRes(R.string.settings__key_design__summary),
+                    onClick = { navController.navigate(Routes.Settings.KeyDesign) },
                 )
             }
 

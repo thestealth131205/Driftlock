@@ -278,6 +278,11 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "emoji__suggestion_candidate_max_count",
             default = 5,
         )
+        // Suggests the emojis most used in the current app/text field, see EmojiUsageStore.
+        val contextSuggestionEnabled = boolean(
+            key = "emoji__context_suggestion_enabled",
+            default = true,
+        )
         // TODO remove with emoji search PR!
         val experimentalEmojiSearchEnabled = boolean(
             key = "emoji__experimental_emoji_search_enabled",
@@ -685,6 +690,33 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "theme__accent_color",
             default = Color.Unspecified,
             serializer = ColorPreferenceSerializer,
+        )
+        // DriftLock design editor (see FlorisImeTheme / ImeKeyboardBox): each override is only applied
+        // when set (Color.Unspecified / empty string = keep the active theme's own look).
+        val keyBackgroundColor = custom(
+            key = "theme__key_background_color",
+            default = Color.Unspecified,
+            serializer = ColorPreferenceSerializer,
+        )
+        val keyTextColor = custom(
+            key = "theme__key_text_color",
+            default = Color.Unspecified,
+            serializer = ColorPreferenceSerializer,
+        )
+        val keySymbolColor = custom(
+            key = "theme__key_symbol_color",
+            default = Color.Unspecified,
+            serializer = ColorPreferenceSerializer,
+        )
+        /** Absolute path of the user-picked image (copied into app storage), drawn behind all keys. */
+        val keyboardBackgroundImage = string(
+            key = "theme__keyboard_background_image",
+            default = "",
+        )
+        /** Key opacity in percent while a background image is set, so the image shines through the keys. */
+        val keyOpacityOverImage = int(
+            key = "theme__key_opacity_over_image",
+            default = 45,
         )
         val sunriseTime = localTime(
             key = "theme__sunrise_time",

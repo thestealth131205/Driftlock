@@ -17,6 +17,7 @@
 package de.letheapp.driftlock.app
 
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetSnapshot
+import de.letheapp.driftlock.ime.nlp.history.EmojiUsageSnapshot
 import de.letheapp.driftlock.ime.nlp.history.UrlEmailHistorySnapshot
 import de.letheapp.driftlock.lib.util.VersionName
 import dev.patrickgold.jetpref.datastore.annotations.Preferences
@@ -74,5 +75,13 @@ abstract class NoBackupPreferenceModel : PreferenceModel() {
         key = "internal__url_email_history",
         default = UrlEmailHistorySnapshot.Empty,
         serializer = UrlEmailHistorySnapshot.Serializer,
+    )
+
+    // Per-app/per-field emoji usage counts, see de.letheapp.driftlock.ime.nlp.history.EmojiUsageStore.
+    // Device-local by design, since it reveals which apps the user writes in.
+    val emojiUsageHistory = custom(
+        key = "internal__emoji_usage_history",
+        default = EmojiUsageSnapshot.Empty,
+        serializer = EmojiUsageSnapshot.Serializer,
     )
 }

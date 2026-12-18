@@ -62,6 +62,7 @@ import de.letheapp.driftlock.ime.editor.ImeOptions
 import de.letheapp.driftlock.ime.keyboard3.ImeIcons
 import de.letheapp.driftlock.ime.keyboard3.LocalImeController
 import de.letheapp.driftlock.ime.keyboard3.touch.InputShiftState
+import de.letheapp.driftlock.ime.theme.LocalKeySymbolColor
 import de.letheapp.driftlock.ime.window.ImeWindowMode
 import de.letheapp.driftlock.ime.window.LocalWindowController
 import org.florisboard.lib.compose.icons.ForwardDelete
@@ -135,6 +136,7 @@ fun Icon3(
             modifier = modifier,
             elementName = elementName,
             attributes = attributes,
+            tint = LocalKeySymbolColor.current,
         )
     }
 }

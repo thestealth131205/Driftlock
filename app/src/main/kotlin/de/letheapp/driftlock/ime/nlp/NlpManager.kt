@@ -29,7 +29,9 @@ import de.letheapp.driftlock.ime.clipboard.provider.ClipboardItem
 import de.letheapp.driftlock.ime.clipboard.provider.ItemType
 import de.letheapp.driftlock.ime.core.Subtype
 import de.letheapp.driftlock.ime.editor.InputAttributes
+import de.letheapp.driftlock.ime.media.emoji.Emoji
 import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionProvider
+import de.letheapp.driftlock.ime.nlp.history.EmojiUsageStore
 import de.letheapp.driftlock.ime.nlp.history.UrlEmailHistoryStore
 import de.letheapp.driftlock.ime.nlp.latin.LatinLanguageProvider
 import de.letheapp.driftlock.inferFlorisApplication
@@ -68,6 +70,7 @@ class NlpManager(context: Context) {
     private val emojiSuggestionProvider = EmojiSuggestionProvider(context)
     private val urlEmailHistorySuggestionProvider = UrlEmailHistorySuggestionProvider(appContext.urlEmailHistoryStore.value)
     private val contactSuggestionProvider = ContactSuggestionProvider(context)
+    private val emojiUsageStore = appContext.emojiUsageStore.value
     private val providers = guardedByLock {
         mapOf(
             LatinLanguageProvider.ProviderId to ProviderInstanceWrapper(LatinLanguageProvider(context)),
@@ -271,17 +274,62 @@ class NlpManager(context: Context) {
                 }
                 else -> emptyList()
             }
+            val favoriteEmojis = contextFavoriteEmojis(
+                content = content,
+                exclude = emojiSuggestions.mapTo(mutableSetOf()) { it.text.toString() },
+            )
             internalSuggestionsGuard.withLock {
                 if (internalSuggestions.first < reqTime) {
                     internalSuggestions = reqTime to buildList {
                         addAll(emojiSuggestions)
                         addAll(historySuggestions)
                         addAll(contactSuggestions)
-                        addAll(suggestions)
+                        if (content.compositionText.isNullOrEmpty()) {
+                            // Between words: the field's favorite emojis are the most useful thing to offer.
+                            addAll(favoriteEmojis)
+                            addAll(suggestions)
+                        } else {
+                            // While composing: keep the raw typed word + the best corrections up front (they are
+                            // what space/autocorrect act on), then the favorite emojis right after.
+                            addAll(suggestions.take(3))
+                            addAll(favoriteEmojis)
+                            addAll(suggestions.drop(3))
+                        }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * The emojis most used in the current app/text field (see [EmojiUsageStore]), as candidates that get inserted
+     * at the cursor. Fewer while a word is being composed so they don't crowd out the word suggestions.
+     */
+    private fun contextFavoriteEmojis(content: K3Content, exclude: Set<String>): List<SuggestionCandidate> {
+        if (!prefs.emoji.contextSuggestionEnabled.get()) return emptyList()
+        val state = imeController.snapshotState()
+        if (state.flags.isIncognitoMode) return emptyList()
+        val info = state.editor.info
+        if (info.inputAttributes.variation == InputAttributes.Variation.PASSWORD ||
+            info.inputAttributes.variation == InputAttributes.Variation.VISIBLE_PASSWORD ||
+            info.inputAttributes.variation == InputAttributes.Variation.WEB_PASSWORD ||
+            info.inputAttributes.type == InputAttributes.Type.NUMBER ||
+            info.inputAttributes.type == InputAttributes.Type.PHONE
+        ) {
+            return emptyList()
+        }
+        val maxCount = if (content.compositionText.isNullOrEmpty()) 5 else 2
+        return emojiUsageStore.topEmojisFor(info, maxCount + exclude.size)
+            .filterNot { it in exclude }
+            .take(maxCount)
+            .map { value ->
+                EmojiSuggestionCandidate(
+                    emoji = Emoji(value, "", emptyList()),
+                    showName = false,
+                    confidence = 0.6,
+                    isContextFavorite = true,
+                )
+            }
     }
 
     fun suggestDirectly(suggestions: List<SuggestionCandidate>) {

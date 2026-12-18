@@ -70,6 +70,7 @@ import de.letheapp.driftlock.app.settings.localization.SubtypeEditorScreen
 import de.letheapp.driftlock.app.settings.media.MediaScreen
 import de.letheapp.driftlock.app.settings.smartbar.SmartbarScreen
 import de.letheapp.driftlock.app.settings.theme.ThemeScreen
+import de.letheapp.driftlock.app.settings.theme.KeyDesignScreen
 import de.letheapp.driftlock.app.settings.theme.ThemeSelectionScreen
 import de.letheapp.driftlock.app.settings.theme.ThemeSelectionScreenAction
 import de.letheapp.driftlock.app.settings.typing.DriftCompensationScreen
@@ -137,6 +138,10 @@ object Routes {
         @Serializable
         @Deeplink("settings/theme/selection")
         data class ThemeSelection(val action: ThemeSelectionScreenAction)
+
+        @Serializable
+        @Deeplink("settings/theme/key-design")
+        object KeyDesign
 
         @Serializable
         @Deeplink("settings/keyboard")
@@ -306,6 +311,7 @@ object Routes {
             }
 
             composableWithDeepLink(Settings.Theme::class) { ThemeScreen() }
+            composableWithDeepLink(Settings.KeyDesign::class) { KeyDesignScreen() }
             composableWithDeepLink(Settings.ThemeSelection::class) { navBackStack ->
                 val payload = navBackStack.toRoute<Settings.ThemeSelection>()
                 ThemeSelectionScreen(payload.action)

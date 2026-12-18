@@ -24,11 +24,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import de.letheapp.driftlock.R
 import de.letheapp.driftlock.app.FlorisPreferenceStore
 import de.letheapp.driftlock.app.components.ScrollableScreenColumn
 import de.letheapp.driftlock.app.components.SegmentedListColumn
 import de.letheapp.driftlock.app.enumDisplayEntriesOf
+import de.letheapp.driftlock.emojiUsageStore
 import de.letheapp.driftlock.ime.media.emoji.EmojiHistory
 import de.letheapp.driftlock.ime.media.emoji.EmojiHistoryHelper
 import de.letheapp.driftlock.ime.media.emoji.EmojiSkinTone
@@ -48,6 +50,8 @@ import org.florisboard.lib.compose.stringRes
 @Composable
 fun MediaScreen() {
     val prefs by FlorisPreferenceStore
+    val context = LocalContext.current
+    val emojiUsageStore by context.emojiUsageStore()
 
     var shouldDelete by remember { mutableStateOf<ShouldDelete?>(null) }
     val scope = rememberCoroutineScope()
@@ -180,6 +184,22 @@ fun MediaScreen() {
                     max = 10,
                     stepIncrement = 1,
                     enabledIf = { prefs.emoji.suggestionEnabled.isTrue() },
+                )
+            }
+
+            SegmentedListColumn(title = stringRes(R.string.prefs__media__emoji_context_suggestion__title)) {
+                val count = 2
+                SwitchPreference(
+                    prefs.emoji.contextSuggestionEnabled,
+                    shapes = ListItemDefaults.segmentedShapes(0, count),
+                    title = stringRes(R.string.prefs__media__emoji_context_suggestion_enabled),
+                    summary = stringRes(R.string.prefs__media__emoji_context_suggestion_enabled__summary),
+                )
+                Preference(
+                    shapes = ListItemDefaults.segmentedShapes(1, count),
+                    title = stringRes(R.string.prefs__media__emoji_context_suggestion_clear),
+                    onClick = { emojiUsageStore.clear() },
+                    enabledIf = { prefs.emoji.contextSuggestionEnabled.isTrue() },
                 )
             }
         }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -35,12 +36,14 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
+import coil3.compose.AsyncImage
 import de.letheapp.driftlock.app.FlorisPreferenceStore
 import de.letheapp.driftlock.ime.core.DisplayLanguageNamesIn
 import de.letheapp.driftlock.ime.keyboard.FlorisImeSizing
@@ -57,6 +60,8 @@ import de.letheapp.driftlock.ime.keyboard3.touch.TouchLayer
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchModel
 import de.letheapp.driftlock.ime.theme.FlorisImeUi
 import de.letheapp.driftlock.ime.theme.ImeUiAttrs
+import de.letheapp.driftlock.ime.theme.LocalKeyDesignOverrides
+import de.letheapp.driftlock.ime.theme.LocalKeySymbolColor
 import de.letheapp.driftlock.ime.theme.putAttr
 import de.letheapp.driftlock.ime.window.LocalWindowController
 import de.letheapp.driftlock.lib.FlorisLocale
@@ -70,6 +75,7 @@ import org.florisboard.lib.snygg.ui.SnyggBox
 import org.k3lp.lib.text.K3String
 import org.k3lp.lib.text.K3StringOrDescriptor
 import org.k3lp.lib.text.asK3String
+import java.io.File
 
 @Composable
 fun ImeKeyboardBox(
@@ -119,6 +125,8 @@ fun ImeKeyboardBox(
             SpaceBarMode.SPACE_BAR_KEY -> ImeIcons.SpaceBar
         }
     }
+
+    val keyboardBackgroundImage by prefs.theme.keyboardBackgroundImage.collectAsState()
 
     val devtoolsEnabled by prefs.devtools.enabled.collectAsState()
     val debugShowTouchBoundaries by prefs.devtools.showKeyTouchBoundaries.collectAsState()
@@ -185,6 +193,16 @@ fun ImeKeyboardBox(
                     }
                 }
         ) {
+            // Design editor: one image spanning the whole key area, so every key shows its own slice
+            // of it through its (then semi-transparent, see FlorisImeTheme) background.
+            if (keyboardBackgroundImage.isNotBlank()) {
+                AsyncImage(
+                    model = remember(keyboardBackgroundImage) { File(keyboardBackgroundImage) },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
             for (touchKey in activeTouchLayer.keys) {
                 if (touchKey.attrs.gap) {
                     continue
@@ -277,42 +295,48 @@ private fun ImeKeyboardKeyBox(
     // TODO some keys an be disabled (copy cut etc)
     val selector = if (isPressed) SnyggSelector.PRESSED else SnyggSelector.NONE
     val multiTapKeys = touchKey.multiTapKeys
+    // Keep the caps-lock highlight of the shift key visible as status indicator.
+    val keySymbolColor = LocalKeyDesignOverrides.current.keySymbol.takeUnless {
+        touchKey.isShiftKey && inputShiftState == InputShiftState.CAPS_LOCK
+    } ?: Color.Unspecified
 
-    SnyggBox(
-        FlorisImeUi.Key.elementName,
-        attributes = attributes,
-        selector = selector,
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .scaleToFitHorizontally(),
+    CompositionLocalProvider(LocalKeySymbolColor provides keySymbolColor) {
+        SnyggBox(
+            FlorisImeUi.Key.elementName,
+            attributes = attributes,
+            selector = selector,
+            modifier = modifier,
         ) {
-            if (touchKey.shouldOverrideDisplayWithMultiTapKeys) {
-                for ((index, multiTapKey) in multiTapKeys.withIndex()) {
-                    Display3(
-                        modifier = if (touchKey.shouldHighlightPendingMultiTapKey && index == multiTapIndex) {
-                            Modifier.background(Color.Red) // TODO customizable
-                        } else Modifier,
-                        display = multiTapKey.display,
-                    )
-                }
-            } else {
-                Display3(display)
-            }
-        }
-        if (touchKey.longPressKeyHint != null) {
-            Display3(
-                elementName = FlorisImeUi.KeyHint.elementName,
-                attributes = attributes,
+            Row(
                 modifier = Modifier
-                    .align(touchKey.longPressKeyHintPlacement.alignment)
+                    .align(Alignment.Center)
                     .scaleToFitHorizontally(),
-                display = touchKey.longPressKeyHint,
-            )
+            ) {
+                if (touchKey.shouldOverrideDisplayWithMultiTapKeys) {
+                    for ((index, multiTapKey) in multiTapKeys.withIndex()) {
+                        Display3(
+                            modifier = if (touchKey.shouldHighlightPendingMultiTapKey && index == multiTapIndex) {
+                                Modifier.background(Color.Red) // TODO customizable
+                            } else Modifier,
+                            display = multiTapKey.display,
+                        )
+                    }
+                } else {
+                    Display3(display)
+                }
+            }
+            if (touchKey.longPressKeyHint != null) {
+                Display3(
+                    elementName = FlorisImeUi.KeyHint.elementName,
+                    attributes = attributes,
+                    modifier = Modifier
+                        .align(touchKey.longPressKeyHintPlacement.alignment)
+                        .scaleToFitHorizontally(),
+                    display = touchKey.longPressKeyHint,
+                )
+            }
+            // TODO flick hints
         }
-        // TODO flick hints
     }
     LongPressBox(
         longPress = longPress,

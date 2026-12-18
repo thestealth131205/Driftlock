@@ -59,7 +59,7 @@ import java.io.File
 private const val BackgroundImageDir = "keyboard_background"
 
 /** Neutral tones on top of the stock accent palette, since keys/labels are usually black/white/grey. */
-private val KeyDesignColors = listOf(
+private val KeyDesignColors = arrayOf(
     Color.White,
     Color(0xFFBDBDBD),
     Color(0xFF616161),

@@ -317,10 +317,15 @@ class ImeController(
                                 // Suggestions must not depend on what inputType/variation an app declares -
                                 // many apps (chat UIs, custom views) set inputType to TYPE_NULL or omit
                                 // flagTextAutoCorrect even though they happily accept composed text, which
-                                // previously made suggestions silently disappear in those fields. Web editors
-                                // (codemirror6 etc.) are still excluded since enabling composing there causes
-                                // broken input behavior, not just missing suggestions.
-                                !info.inputAttributes.variation.isWeb
+                                // previously made suggestions silently disappear in those fields.
+                                // Chromium (Chrome/Brave) reports almost every web <input>/<textarea> as
+                                // WEB_EDIT_TEXT/WEB_EMAIL_ADDRESS regardless of page markup, so blanket-excluding
+                                // "isWeb" killed suggestions on virtually all website text fields. Only
+                                // WEB_PASSWORD stays excluded (no composing/learning on password fields), and
+                                // flagTextNoSuggestions is honored as the actual code-editor signal (e.g.
+                                // CodeMirror6-style embeds explicitly disable suggestions via that flag).
+                                info.inputAttributes.variation != InputAttributes.Variation.WEB_PASSWORD &&
+                                !info.inputAttributes.flagTextNoSuggestions
                         }
                     )
                     .withIncognitoMode(

@@ -237,4 +237,10 @@ Zwei getrennte Vorhaben, beide als neue Vorschlagsquellen zusätzlich zum besteh
 - [x] `FlorisImeTheme.withKeyDesignOverrides()`: patcht alle `key`-Regeln des aktiven Stylesheets. Enter-Taste (Hintergrund `--primary*`) behält die Akzentfarbe, Caps-Lock-Hervorhebung (`--secondary*`) bleibt sichtbar. Gedrückt-Zustand = abgedunkelte Variante.
 - [x] Symbolfarbe getrennt von Schriftfarbe: neuer `tint`-Parameter in `SnyggIcon` (lib/snygg), gesetzt über `LocalKeySymbolColor` nur innerhalb der Tasten (`ImeKeyboardBox`) — Smartbar-Icons behalten ihre Akzent-Statusanzeige.
 - [x] Hintergrundbild: per Photo-Picker gewählt, nach `filesDir/keyboard_background/` kopiert, in `ImeKeyboardBox` als ein Bild über die gesamte Tastenfläche (ContentScale.Crop) hinter die Tasten gelegt; Tasten werden dabei halbtransparent (Default 45 %).
+
+## Phase 15 — Vorschläge/Autokorrektur auf Webseiten (gefunden + umgesetzt 2026-12-19)
+
+- [x] Root Cause (siehe `WEBVIEW_SUGGESTIONS.md`): `ImeController.kt` schaltete Composing pauschal für jede `isWeb`-Variante ab (`WEB_EDIT_TEXT`/`WEB_EMAIL_ADDRESS`/`WEB_PASSWORD`). Chromium (Chrome/Brave) meldet praktisch jedes `<input>`/`<textarea>` auf einer Webseite als `WEB_EDIT_TEXT`, unabhängig vom HTML — dadurch gab es in Browsern nie Vorschläge, auch nicht in normalen Chat-/Kommentarfeldern.
+- [x] Fix: Composing ist jetzt für `WEB_EDIT_TEXT`/`WEB_EMAIL_ADDRESS` erlaubt. Ausgeschlossen bleiben nur `WEB_PASSWORD` (kein Composing/Lernen auf Passwortfeldern) und Felder mit explizitem `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (echter Code-Editor-Hinweis, z. B. CodeMirror6-Embeds) statt der vorherigen pauschalen Web-Ausnahme.
+- [x] `WEBVIEW_SUGGESTIONS.md` kann nach dem nächsten erfolgreichen Build/Test gelöscht werden — Befund und Fix sind jetzt zusätzlich hier dokumentiert.
 - Offen: Bei Material-You-Designs sind die Tastenfarben dynamisch (keine festen Hex-Werte) — dort greift die Deckkraft nur, wenn zusätzlich eine eigene Tastenfarbe gesetzt ist.

@@ -91,6 +91,16 @@ private fun Color.darkenedVariant(): Color {
 }
 
 /**
+ * Chooses a light or dark symbol color based on [keyBackground]'s brightness, for the design
+ * editor's "automatic symbol color" switch. Mirrors how [withKeyDesignOverrides] already picks a
+ * readable label text color per key, just driven by luminance instead of a fixed theme default.
+ */
+private fun autoSymbolColorFor(keyBackground: Color): Color {
+    val luminance = ColorUtils.calculateLuminance(keyBackground.toArgb())
+    return if (luminance > 0.5) Color(0xFF212121) else Color(0xFFEEEEEE)
+}
+
+/**
  * User overrides from the DriftLock design editor (Settings → Theme → Design editor).
  * [Color.Unspecified] means "keep the theme's own value"; [keyOpacity] < 1 is only used while a
  * keyboard background image is set, so the image (drawn behind all keys) shines through.
@@ -185,15 +195,22 @@ fun FlorisImeTheme(content: @Composable () -> Unit) {
     val keyBackgroundColor by prefs.theme.keyBackgroundColor.collectAsState()
     val keyTextColor by prefs.theme.keyTextColor.collectAsState()
     val keySymbolColor by prefs.theme.keySymbolColor.collectAsState()
+    val keySymbolColorAuto by prefs.theme.keySymbolColorAuto.collectAsState()
     val keyboardBackgroundImage by prefs.theme.keyboardBackgroundImage.collectAsState()
     val keyOpacityOverImage by prefs.theme.keyOpacityOverImage.collectAsState()
     val keyDesignOverrides = remember(
-        keyBackgroundColor, keyTextColor, keySymbolColor, keyboardBackgroundImage, keyOpacityOverImage,
+        keyBackgroundColor, keyTextColor, keySymbolColor, keySymbolColorAuto, keyboardBackgroundImage,
+        keyOpacityOverImage,
     ) {
+        val resolvedSymbolColor = if (keySymbolColorAuto && keyBackgroundColor.isSpecified) {
+            autoSymbolColorFor(keyBackgroundColor)
+        } else {
+            keySymbolColor
+        }
         KeyDesignOverrides(
             keyBackground = keyBackgroundColor,
             keyText = keyTextColor,
-            keySymbol = keySymbolColor,
+            keySymbol = resolvedSymbolColor,
             keyOpacity = if (keyboardBackgroundImage.isNotBlank()) {
                 (keyOpacityOverImage / 100f).coerceIn(0f, 1f)
             } else 1f,

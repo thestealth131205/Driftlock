@@ -708,6 +708,11 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             default = Color.Unspecified,
             serializer = ColorPreferenceSerializer,
         )
+        /** When enabled, the symbol color is derived from the key background's brightness instead of [keySymbolColor]. */
+        val keySymbolColorAuto = boolean(
+            key = "theme__key_symbol_color_auto",
+            default = false,
+        )
         /** Absolute path of the user-picked image (copied into app storage), drawn behind all keys. */
         val keyboardBackgroundImage = string(
             key = "theme__keyboard_background_image",

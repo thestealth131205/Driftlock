@@ -24,6 +24,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.FormatColorText
 import androidx.compose.material.icons.filled.HideImage
@@ -49,6 +50,7 @@ import dev.patrickgold.jetpref.datastore.model.collectAsState
 import dev.patrickgold.jetpref.datastore.ui.ColorPickerPreference
 import dev.patrickgold.jetpref.datastore.ui.DialogSliderPreference
 import dev.patrickgold.jetpref.datastore.ui.Preference
+import dev.patrickgold.jetpref.datastore.ui.SwitchPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,7 +106,7 @@ fun KeyDesignScreen() {
             )
 
             SegmentedListColumn(title = stringRes(R.string.settings__key_design__colors__title)) {
-                val count = 3
+                val count = 4
                 KeyDesignColorPreference(
                     pref = prefs.theme.keyBackgroundColor,
                     index = 0,
@@ -125,6 +127,14 @@ fun KeyDesignScreen() {
                     count = count,
                     title = stringRes(R.string.settings__key_design__key_symbol__label),
                     icon = Icons.Default.Interests,
+                    enabledIf = { prefs.theme.keySymbolColorAuto isEqualTo false },
+                )
+                SwitchPreference(
+                    prefs.theme.keySymbolColorAuto,
+                    shapes = ListItemDefaults.segmentedShapes(3, count),
+                    icon = Icons.Default.BrightnessAuto,
+                    title = stringRes(R.string.settings__key_design__key_symbol_auto__label),
+                    summary = stringRes(R.string.settings__key_design__key_symbol_auto__summary),
                 )
             }
 
@@ -182,6 +192,7 @@ fun KeyDesignScreen() {
                             prefs.theme.keyBackgroundColor.set(Color.Unspecified)
                             prefs.theme.keyTextColor.set(Color.Unspecified)
                             prefs.theme.keySymbolColor.set(Color.Unspecified)
+                            prefs.theme.keySymbolColorAuto.set(false)
                             prefs.theme.keyOpacityOverImage.reset()
                             prefs.theme.keyboardBackgroundImage.set("")
                             withContext(Dispatchers.IO) { clearBackgroundImages(context) }
@@ -200,6 +211,7 @@ private fun KeyDesignColorPreference(
     count: Int,
     title: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabledIf: @Composable dev.patrickgold.jetpref.datastore.model.PreferenceDataEvaluatorScope.() -> Boolean = { true },
 ) {
     ColorPickerPreference(
         pref = pref,
@@ -210,6 +222,7 @@ private fun KeyDesignColorPreference(
         defaultColors = KeyDesignColors,
         showAlphaSlider = false,
         enableAdvancedLayout = true,
+        enabledIf = enabledIf,
     )
 }
 

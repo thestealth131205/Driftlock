@@ -1164,6 +1164,8 @@
     <string name="settings__key_design__key_background__label">Tastenhintergrund</string>
     <string name="settings__key_design__key_text__label">Schriftfarbe</string>
     <string name="settings__key_design__key_symbol__label">Symbolfarbe</string>
+    <string name="settings__key_design__key_symbol_auto__label">Automatische Symbolfarbe</string>
+    <string name="settings__key_design__key_symbol_auto__summary">Symbole je nach Helligkeit des Tastenhintergrunds aufhellen oder abdunkeln</string>
     <string name="settings__key_design__theme_default">Wie Design</string>
     <string name="settings__key_design__image__title">Hintergrundbild</string>
     <string name="settings__key_design__image_pick__label">Bild auswählen</string>

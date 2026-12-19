@@ -1199,6 +1199,8 @@
     <string name="settings__key_design__key_background__label">Key background</string>
     <string name="settings__key_design__key_text__label">Text color</string>
     <string name="settings__key_design__key_symbol__label">Symbol color</string>
+    <string name="settings__key_design__key_symbol_auto__label">Automatic symbol color</string>
+    <string name="settings__key_design__key_symbol_auto__summary">Brighten or darken symbols based on the key background\'s brightness</string>
     <string name="settings__key_design__theme_default">Design default</string>
     <string name="settings__key_design__image__title">Background image</string>
     <string name="settings__key_design__image_pick__label">Choose image</string>

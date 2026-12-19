@@ -244,3 +244,8 @@ Zwei getrennte Vorhaben, beide als neue Vorschlagsquellen zusätzlich zum besteh
 - [x] Fix: Composing ist jetzt für `WEB_EDIT_TEXT`/`WEB_EMAIL_ADDRESS` erlaubt. Ausgeschlossen bleiben nur `WEB_PASSWORD` (kein Composing/Lernen auf Passwortfeldern) und Felder mit explizitem `TYPE_TEXT_FLAG_NO_SUGGESTIONS` (echter Code-Editor-Hinweis, z. B. CodeMirror6-Embeds) statt der vorherigen pauschalen Web-Ausnahme.
 - [x] `WEBVIEW_SUGGESTIONS.md` kann nach dem nächsten erfolgreichen Build/Test gelöscht werden — Befund und Fix sind jetzt zusätzlich hier dokumentiert.
 - Offen: Bei Material-You-Designs sind die Tastenfarben dynamisch (keine festen Hex-Werte) — dort greift die Deckkraft nur, wenn zusätzlich eine eigene Tastenfarbe gesetzt ist.
+
+## Phase 16 — Automatische Symbolfarbe im Design-Editor (umgesetzt 2026-12-19, noch nicht gebaut)
+
+- [x] Design-Editor → neuer Schalter „Automatische Symbolfarbe" (`theme.keySymbolColorAuto`, Default aus): solange an, wird die manuelle Symbolfarbe-Auswahl gesperrt und stattdessen aus der Helligkeit des gewählten Tastenhintergrunds abgeleitet (`FlorisImeTheme.autoSymbolColorFor()`, relative Luminanz über `ColorUtils.calculateLuminance`, Schwelle 0,5 → helles oder dunkles Grau).
+- Greift nur, wenn zusätzlich eine eigene Tastenhintergrundfarbe gesetzt ist (`keyBackgroundColor` nicht `Unspecified`) — bei reinem Hintergrundbild ohne Farbüberschreibung bleibt die manuelle/Design-Symbolfarbe bestehen, da dort keine einzelne Referenzfarbe zum Berechnen vorliegt.

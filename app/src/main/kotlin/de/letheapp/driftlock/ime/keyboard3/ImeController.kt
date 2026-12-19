@@ -321,11 +321,11 @@ class ImeController(
                                 // Chromium (Chrome/Brave) reports almost every web <input>/<textarea> as
                                 // WEB_EDIT_TEXT/WEB_EMAIL_ADDRESS regardless of page markup, so blanket-excluding
                                 // "isWeb" killed suggestions on virtually all website text fields. Only
-                                // WEB_PASSWORD stays excluded (no composing/learning on password fields), and
-                                // flagTextNoSuggestions is honored as the actual code-editor signal (e.g.
-                                // CodeMirror6-style embeds explicitly disable suggestions via that flag).
-                                info.inputAttributes.variation != InputAttributes.Variation.WEB_PASSWORD &&
-                                !info.inputAttributes.flagTextNoSuggestions
+                                // WEB_PASSWORD stays excluded (no composing/learning on password fields).
+                                // flagTextNoSuggestions is NOT used as a signal here - Chrome/Brave's own
+                                // address bar (variation URI, not web) also sets that flag, which previously
+                                // disabled composing there too; that regression is why this check was removed.
+                                info.inputAttributes.variation != InputAttributes.Variation.WEB_PASSWORD
                         }
                     )
                     .withIncognitoMode(

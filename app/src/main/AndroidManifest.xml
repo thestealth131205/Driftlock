@@ -25,6 +25,13 @@
         </intent>
     </queries>
 
+    <!-- Lets other apps (e.g. Lethe) read the real IME window height, so they can size an in-app
+          emoji/sticker picker to match the keyboard exactly. Only exposes a few integers, no sensitive
+          content, hence "normal" protection level (auto-granted to any app that declares it). -->
+    <permission
+        android:name="de.letheapp.driftlock.permission.READ_KEYBOARD_HEIGHT"
+        android:protectionLevel="normal"/>
+
     <application
         android:name="de.letheapp.driftlock.FlorisApplication"
         android:allowBackup="true"
@@ -140,6 +147,14 @@
             android:authorities="${applicationId}.provider.clipboard"
             android:grantUriPermissions="true"
             android:exported="false">
+        </provider>
+
+        <!-- Keyboard Height Provider: exposes the real IME window height to other apps (e.g. Lethe) -->
+        <provider
+            android:name="de.letheapp.driftlock.ime.window.KeyboardHeightProvider"
+            android:authorities="${applicationId}.provider.keyboardheight"
+            android:exported="true"
+            android:readPermission="de.letheapp.driftlock.permission.READ_KEYBOARD_HEIGHT">
         </provider>
 
         <!-- Default file provider to share files from the "cache/workspaces/" dir -->

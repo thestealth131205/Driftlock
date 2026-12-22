@@ -56,6 +56,8 @@ import de.letheapp.driftlock.ime.smartbar.createInlineSuggestionUiStyleBundle
 import de.letheapp.driftlock.ime.theme.WallpaperChangeReceiver
 import de.letheapp.driftlock.ime.window.ImeRootView
 import de.letheapp.driftlock.ime.window.ImeWindowController
+import de.letheapp.driftlock.ime.window.ImeWindowSpec
+import de.letheapp.driftlock.ime.window.KeyboardHeightProvider
 import de.letheapp.driftlock.lib.devtools.LogTopic
 import de.letheapp.driftlock.lib.devtools.flogDebug
 import de.letheapp.driftlock.lib.devtools.flogError
@@ -432,6 +434,7 @@ class FlorisImeService : LifecycleInputMethodService() {
         } else {
             flogWarning(LogTopic.IMS_EVENTS) { "Ignoring (is already hidden)" }
         }
+        publishKeyboardHeight()
     }
 
     override fun onEvaluateFullscreenMode(): Boolean {
@@ -503,6 +506,32 @@ class FlorisImeService : LifecycleInputMethodService() {
         if (outInsets == null) return
         val imeState = imeController.snapshotState()
         windowController.onComputeInsets(outInsets, imeState.isFullscreenInputRequired())
+        publishKeyboardHeight()
+    }
+
+    private var lastPublishedHeightPx = -1
+    private var lastPublishedVisible = false
+
+    /**
+     * Publishes the real, pixel-exact height of the IME window via [KeyboardHeightProvider], so other
+     * apps (e.g. Lethe) can size an in-app picker to match the keyboard exactly. Only meaningful in
+     * [ImeWindowSpec.Fixed] mode, since a floating window does not push app content and therefore has no
+     * single height that an app's bottom sheet should match.
+     */
+    private fun publishKeyboardHeight() {
+        val windowSpec = windowController.activeWindowSpec.value
+        val visible = windowController.isWindowShown.value && windowSpec is ImeWindowSpec.Fixed
+        val heightPx = if (visible) {
+            val rootBoundsPx = windowController.activeRootInsets.value.boundsPx
+            val windowTopPx = windowController.activeWindowInsets.value?.boundsPx?.top ?: rootBoundsPx.bottom
+            (rootBoundsPx.bottom - windowTopPx).coerceAtLeast(0)
+        } else {
+            0
+        }
+        if (heightPx == lastPublishedHeightPx && visible == lastPublishedVisible) return
+        lastPublishedHeightPx = heightPx
+        lastPublishedVisible = visible
+        KeyboardHeightProvider.publish(this, heightPx, visible)
     }
 
     override fun getTextForImeAction(imeOptions: Int): String? {

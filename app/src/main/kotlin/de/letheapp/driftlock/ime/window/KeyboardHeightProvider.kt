@@ -111,7 +111,7 @@ class KeyboardHeightProvider : ContentProvider() {
         val cursor = MatrixCursor(
             arrayOf(COLUMN_HEIGHT_PX, COLUMN_VISIBLE, COLUMN_UPDATED_AT, COLUMN_PROTOCOL_VERSION),
         )
-        cursor.addRow(arrayOf(cachedHeightPx, if (cachedVisible) 1 else 0, cachedUpdatedAt, PROTOCOL_VERSION))
+        cursor.addRow(arrayOf<Any>(cachedHeightPx, if (cachedVisible) 1 else 0, cachedUpdatedAt, PROTOCOL_VERSION))
         return cursor
     }
 

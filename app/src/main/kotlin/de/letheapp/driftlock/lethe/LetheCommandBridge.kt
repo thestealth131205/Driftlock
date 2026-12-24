@@ -61,6 +61,7 @@ object LetheCommandBridge {
     /** Mirrors Lethe's `LetheCommandProvider.METHOD_SELECT_COMMAND`/`ARG_COMMAND`. */
     private const val METHOD_SELECT_COMMAND = "select_command"
     private const val ARG_COMMAND = "command"
+    private const val METHOD_CANCEL = "cancel"
 
     private val _state = MutableStateFlow<LetheCommandState?>(null)
     val state: StateFlow<LetheCommandState?> = _state
@@ -105,6 +106,15 @@ object LetheCommandBridge {
             context.applicationContext.contentResolver.call(PROVIDER_AUTHORITY, METHOD_SELECT_COMMAND, command, extras)
         } catch (_: Exception) {
             // Lethe not installed, or the call failed - nothing to recover, menu just stays open.
+        }
+    }
+
+    /** Closes the menu without choosing: Lethe removes the typed "/" and the keys come back. */
+    fun cancel(context: Context) {
+        try {
+            context.applicationContext.contentResolver.call(PROVIDER_AUTHORITY, METHOD_CANCEL, null, null)
+        } catch (_: Exception) {
+            // Lethe unreachable - nothing to do.
         }
     }
 

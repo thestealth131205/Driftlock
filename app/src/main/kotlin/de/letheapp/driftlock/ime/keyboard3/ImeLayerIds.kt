@@ -30,6 +30,9 @@ object ImeLayerIds {
     val Telpad = K3LayerId("telpad")
 
     val Numrow = K3LayerId("numrow")
+
+    /** The symbols/numbers layer already shipped per-language (reached via the normal "123" key). */
+    val Symbols = K3LayerId("symbol-1")
 }
 
 fun K3LayerId.isTextLayer(): Boolean {

@@ -45,6 +45,8 @@ import de.letheapp.driftlock.ime.keyboard3.touch.ShiftKeyBehavior
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchModelCache
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchModelOptions
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordCommitEvent
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordOutcome
 import de.letheapp.driftlock.ime.media.emoji.EmojiSuggestionType
 import de.letheapp.driftlock.ime.nlp.BreakIterators
 import de.letheapp.driftlock.ime.nlp.ClipboardSuggestionCandidate
@@ -115,9 +117,10 @@ class ImeController(
     private val emojiUsageStore by lazy { FlorisApplication.getHack().emojiUsageStore.value }
 
     // Emits the word that was just finalized (autocorrected, left as-typed at a word boundary, or replaced by
-    // tapping a suggestion), so PointerTracker can retroactively align its raw per-touch samples for that word
-    // against it and feed the result into [keyOffsetStore]. See rememberPointerTracker.
-    val wordCommitEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    // tapping a suggestion) together with how it got finalized, so PointerTracker can retroactively align its raw
+    // per-touch samples for that word against it and feed the result into [keyOffsetStore]. Also signals an
+    // autocorrection undone via backspace, so its (wrong) training can be taken back. See rememberPointerTracker.
+    val wordCommitEvents = MutableSharedFlow<WordCommitEvent>(extraBufferCapacity = 8)
 
     // Tracks the most recent autocorrect replacement so a following backspace can undo it instead of just
     // deleting one character. Cleared/consumed after a single use, see [UpdateImeStateScope.emitBackspace].
@@ -397,8 +400,13 @@ class ImeController(
                 // During the explicit retype-this-sentence calibration exercise (Settings -> Drift compensation),
                 // train against the known target word instead of whatever actually got committed - see
                 // [WordCalibrationSession].
-                val trainingWord = FlorisApplication.getHack().wordCalibrationSession.value.consumeNext() ?: confirmedWord
-                wordCommitEvents.tryEmit(trainingWord)
+                val calibrationWord = FlorisApplication.getHack().wordCalibrationSession.value.consumeNext()
+                val outcome = when {
+                    calibrationWord != null -> WordOutcome.CALIBRATION
+                    correction != null -> WordOutcome.AUTOCORRECTED
+                    else -> WordOutcome.TYPED
+                }
+                wordCommitEvents.tryEmit(WordCommitEvent.Confirmed(calibrationWord ?: confirmedWord, outcome))
                 recordUrlOrEmailHistoryIfMatch(confirmedWord)
             }
             if (!state.editor.info.isRawInputEditor) {
@@ -633,6 +641,7 @@ class ImeController(
                     ),
                 )
                 expectedContentQueue.push(state.content)
+                wordCommitEvents.tryEmit(WordCommitEvent.AutoCorrectUndone)
                 return
             }
             val textBefore = state.content.surroundingText.textBefore
@@ -833,7 +842,7 @@ class ImeController(
             nlpManager.clearSuggestions()
             expectedContentQueue.push(state.content)
             if (text.isNotBlank()) {
-                wordCommitEvents.tryEmit(text)
+                wordCommitEvents.tryEmit(WordCommitEvent.Confirmed(text, WordOutcome.SUGGESTION))
                 recordUrlOrEmailHistoryIfMatch(text)
                 if (candidate is WordSuggestionCandidate && candidate.isRawTypedWord) {
                     rememberInPersonalDictionary(text)

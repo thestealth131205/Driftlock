@@ -32,6 +32,13 @@
         android:name="de.letheapp.driftlock.permission.READ_KEYBOARD_HEIGHT"
         android:protectionLevel="normal"/>
 
+    <!-- Lets DriftLock read Lethe's currently available "/"-commands + code-editor mode, so the
+          keyboard can show its own graphical command menu instead of Lethe's in-app dropdown.
+          "normal" permission on Lethe's side, auto-granted. Without Lethe installed, completely
+          inert - LetheCommandBridge.state just stays null. -->
+    <uses-permission android:name="com.Lethe.app.permission.READ_COMMANDS"
+        tools:ignore="ProtectedPermissions" />
+
     <application
         android:name="de.letheapp.driftlock.FlorisApplication"
         android:allowBackup="true"

@@ -372,6 +372,13 @@ class FlorisImeService : LifecycleInputMethodService() {
         imeController.updateStateBlocking {
             handleStartInputView(ic, editorInfo)
         }
+        // Only ever observe Lethe's command/code-mode bridge while Lethe itself is the focused
+        // app - the data is meaningless (and potentially stale) for any other editor.
+        if (de.letheapp.driftlock.lethe.LetheCommandBridge.isLetheEditor(info.packageName)) {
+            de.letheapp.driftlock.lethe.LetheCommandBridge.start(this)
+        } else {
+            de.letheapp.driftlock.lethe.LetheCommandBridge.stop(this)
+        }
     }
 
     override fun onEvaluateInputViewShown(): Boolean {
@@ -402,6 +409,7 @@ class FlorisImeService : LifecycleInputMethodService() {
         imeController.updateStateBlocking {
             handleFinishInputView()
         }
+        de.letheapp.driftlock.lethe.LetheCommandBridge.stop(this)
     }
 
     override fun onFinishInput() {

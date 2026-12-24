@@ -46,7 +46,10 @@ import de.letheapp.driftlock.ime.keyboard3.touch.TouchKey
 import de.letheapp.driftlock.ime.keyboard3.touch.TouchKeyboard
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyRadius
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.OffsetVector
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.TouchObservation
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.TouchSample
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordCommitEvent
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordOutcome
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.WordTouchAligner
 import de.letheapp.driftlock.ime.keyboard3.touch.drift.representativeChar
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -160,8 +163,12 @@ class PointerTracker(
     private var lastUpKeyState: LastUpKey? = null
 
     // Raw touches for the word currently being composed, used to train [de.letheapp.driftlock.ime.keyboard3
-    // .touch.drift.KeyOffsetStore] once the word is finalized, see [onWordConfirmed].
+    // .touch.drift.KeyOffsetStore] once the word is finalized, see [onWordCommitEvent].
     private val wordTouchSamples = mutableListOf<TouchSample>()
+
+    // Raw touches of the last word trained as autocorrected, kept so they can be re-trained as typed if the user
+    // undoes that autocorrection, see [onWordCommitEvent].
+    private var lastAutoCorrectedSamples: List<TouchSample>? = null
 
     suspend fun mutateLocked(action: suspend PointerTracker.() -> Unit) {
         mutationGuard.withLock { action() }
@@ -527,28 +534,57 @@ class PointerTracker(
 
     /**
      * Called once a word is finalized (autocorrected, committed as-typed at a word boundary, or replaced by
-     * tapping a suggestion) - see [de.letheapp.driftlock.ime.keyboard3.ImeController.wordCommitEvents]. Aligns
-     * the raw touches collected for that word against [confirmedWord] and feeds the resulting per-character
-     * deviations into [de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore].
+     * tapping a suggestion) or an autocorrection is undone - see
+     * [de.letheapp.driftlock.ime.keyboard3.ImeController.wordCommitEvents]. Aligns the raw touches collected for
+     * the word against the confirmed word and feeds the resulting per-character deviations into
+     * [de.letheapp.driftlock.ime.keyboard3.touch.drift.KeyOffsetStore].
      */
-    fun onWordConfirmed(confirmedWord: String) {
-        if (wordTouchSamples.isEmpty()) return
-        val samples = wordTouchSamples.toList()
-        wordTouchSamples.clear()
-        val pairs = WordTouchAligner.align(samples, confirmedWord)
-        for ((sample, targetChar) in pairs) {
-            val key = findKeyForChar(targetChar) ?: continue
-            val bounds = key.hitbox
-            val radius = KeyRadius(
-                x = (bounds.width / 2f).coerceAtLeast(0.001f),
-                y = (bounds.height / 2f).coerceAtLeast(0.001f),
-            )
-            val raw = OffsetVector(
-                dx = sample.position.x - bounds.center.x,
-                dy = sample.position.y - bounds.center.y,
-            )
-            imeController.keyOffsetStore.recordSample(targetChar, raw, radius)
+    fun onWordCommitEvent(event: WordCommitEvent) {
+        when (event) {
+            is WordCommitEvent.Confirmed -> {
+                val samples = wordTouchSamples.toList()
+                wordTouchSamples.clear()
+                val trained = samples.isNotEmpty() && train(samples, event.word, event.outcome)
+                lastAutoCorrectedSamples = samples.takeIf { trained && event.outcome == WordOutcome.AUTOCORRECTED }
+            }
+            WordCommitEvent.AutoCorrectUndone -> {
+                val samples = lastAutoCorrectedSamples ?: return
+                lastAutoCorrectedSamples = null
+                // The correction was wrong, so its training pairs were too. What was typed is what was meant.
+                if (imeController.keyOffsetStore.revertLastWord()) {
+                    train(samples, samples.joinToString("") { it.char.toString() }, WordOutcome.TYPED)
+                }
+            }
         }
+    }
+
+    private fun train(samples: List<TouchSample>, confirmedWord: String, outcome: WordOutcome): Boolean {
+        val pairs = WordTouchAligner.align(samples, confirmedWord)
+        if (pairs.isEmpty()) return false
+        // Several substituted letters mean the user most likely picked a different word rather than fixing a
+        // typo (e.g. "the" -> "they"), which says nothing about where their touches land. The calibration
+        // exercise is exempt since its target word is known for sure.
+        val misses = pairs.count { (sample, target) -> sample.char != target }
+        if (outcome != WordOutcome.CALIBRATION && misses > maxOf(1, pairs.size / 3)) return false
+        val observations = pairs.mapNotNull { (sample, targetChar) ->
+            val key = findKeyForChar(targetChar) ?: return@mapNotNull null
+            val bounds = key.hitbox
+            TouchObservation(
+                target = targetChar,
+                resolved = sample.char,
+                raw = OffsetVector(
+                    dx = sample.position.x - bounds.center.x,
+                    dy = sample.position.y - bounds.center.y,
+                ),
+                keyRadius = KeyRadius(
+                    x = (bounds.width / 2f).coerceAtLeast(0.001f),
+                    y = (bounds.height / 2f).coerceAtLeast(0.001f),
+                ),
+            )
+        }
+        if (observations.isEmpty()) return false
+        imeController.keyOffsetStore.recordWord(observations, outcome)
+        return true
     }
 
     private fun findKeyForChar(char: Char): TouchKey? {
@@ -617,8 +653,8 @@ fun rememberPointerTracker(
     }
 
     LaunchedEffect(pointerTracker) {
-        imeController.wordCommitEvents.collect { confirmedWord ->
-            pointerTracker.mutateLocked { onWordConfirmed(confirmedWord) }
+        imeController.wordCommitEvents.collect { event ->
+            pointerTracker.mutateLocked { onWordCommitEvent(event) }
         }
     }
 

@@ -1034,6 +1034,13 @@
     <string name="settings__drift__train__save_btn">Speichern</string>
     <string name="settings__drift__train__summary">Tippe einen kurzen Text ab, um dein Tippverhalten schnell zu kalibrieren</string>
     <string name="settings__drift__train__title">Drift-Kompensation anlernen</string>
+    <string name="settings__drift__status__empty">Noch zu wenig getippt, um die Kompensation auszuwerten.</string>
+    <string name="settings__drift__status__summary">Letzte {words} Wörter: {miss_rate} Fehltreffer · {keys} Tasten kalibriert, davon {fine} feinjustiert</string>
+    <string name="settings__drift__status__check_running">Prüft gerade, ob die letzte Anpassung hilft…</string>
+    <string name="settings__drift__status__verdict_better">Letzte Anpassung: weniger Fehltreffer, übernommen.</string>
+    <string name="settings__drift__status__verdict_worse">Letzte Anpassung: mehr Fehltreffer, abgeschwächt.</string>
+    <string name="settings__drift__status__verdict_neutral">Letzte Anpassung: kein messbarer Unterschied.</string>
+    <string name="settings__drift__status__verdict_inconclusive">Letzte Anpassung: noch zu wenig Daten für ein Urteil.</string>
     <string name="settings__fn_key__add_action_dialog_title">Aktion hinzufügen</string>
     <string name="settings__fn_key__edit_action_dialog_title">Aktion bearbeiten</string>
     <string name="settings__fn_key__long_press_add_action_btn">Aktion für langes Drücken hinzufügen</string>

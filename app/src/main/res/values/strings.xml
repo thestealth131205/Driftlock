@@ -524,6 +524,13 @@
     <string name="settings__drift__train__save_btn" comment="Button to finish training">Save</string>
     <string name="settings__drift__train__progress" comment="Shows how many words are left to retype, {remaining} = remaining word count">{remaining} word(s) left</string>
     <string name="settings__drift__train__done" comment="Shown once all words of the training sentence have been retyped">All done — your touch pattern has been updated.</string>
+    <string name="settings__drift__status__empty" comment="Drift self-check status, shown before enough words were typed">Not enough typing yet to evaluate the compensation.</string>
+    <string name="settings__drift__status__summary" comment="Drift self-check status; {words} = number of recent words, {miss_rate} = share of touches that hit the wrong key, {keys} = calibrated keys, {fine} = fine-tuned keys">Last {words} words: {miss_rate} missed keys · {keys} keys calibrated, {fine} of them fine-tuned</string>
+    <string name="settings__drift__status__check_running" comment="Drift self-check status">Currently checking whether the latest adjustment helps…</string>
+    <string name="settings__drift__status__verdict_better" comment="Drift self-check result">Latest adjustment: fewer missed keys, kept.</string>
+    <string name="settings__drift__status__verdict_worse" comment="Drift self-check result">Latest adjustment: more missed keys, weakened.</string>
+    <string name="settings__drift__status__verdict_neutral" comment="Drift self-check result">Latest adjustment: no measurable difference.</string>
+    <string name="settings__drift__status__verdict_inconclusive" comment="Drift self-check result">Latest adjustment: not enough data for a verdict yet.</string>
     <string name="setup__drift_train__intro_title" comment="Dialog title shown once, right after setup, before the training screen opens">One more thing</string>
     <string name="setup__drift_train__intro_message" comment="Dialog message explaining the drift training screen that opens next, shown once right after setup">{app_name} can learn where your fingers actually land on each key and adjust key recognition to match. Retype the short text on the next screen to get it started — you can always redo or reset this later in Typing settings.</string>
     <string name="setup__drift_train__intro_continue_btn" comment="Dialog confirm button">Continue</string>

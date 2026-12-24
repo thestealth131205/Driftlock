@@ -35,6 +35,8 @@ import de.letheapp.driftlock.app.Routes
 import de.letheapp.driftlock.app.components.FlorisScreenNg
 import de.letheapp.driftlock.app.components.ScrollableScreenColumn
 import de.letheapp.driftlock.app.components.SegmentedListColumn
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.DriftCheckVerdict
+import de.letheapp.driftlock.ime.keyboard3.touch.drift.DriftStats
 import de.letheapp.driftlock.inferFlorisApplication
 import dev.patrickgold.jetpref.datastore.ui.Preference
 import org.florisboard.lib.compose.stringRes
@@ -49,6 +51,7 @@ fun DriftCompensationScreen() {
     val navController = LocalNavController.current
     val context = LocalContext.current
     var showResetConfirm by remember { mutableStateOf(false) }
+    var stats by remember { mutableStateOf(context.inferFlorisApplication().keyOffsetStore.value.stats()) }
 
     FlorisScreenNg(
         title = stringRes(R.string.settings__drift__title),
@@ -59,6 +62,7 @@ fun DriftCompensationScreen() {
                 text = stringRes(R.string.settings__drift__explanation),
                 modifier = Modifier.padding(16.dp),
             )
+            DriftStatusText(stats)
             SegmentedListColumn {
                 val count = 2
                 Preference(
@@ -86,7 +90,9 @@ fun DriftCompensationScreen() {
             text = { Text(stringRes(R.string.settings__drift__reset__confirm_message)) },
             confirmButton = {
                 TextButton(onClick = {
-                    context.inferFlorisApplication().keyOffsetStore.value.reset()
+                    val store = context.inferFlorisApplication().keyOffsetStore.value
+                    store.reset()
+                    stats = store.stats()
                     showResetConfirm = false
                 }) {
                     Text(stringRes(R.string.action__reset))
@@ -99,4 +105,40 @@ fun DriftCompensationScreen() {
             },
         )
     }
+}
+
+/** Shows how the self-checking drift compensation is doing, based on the recent-words window. */
+@Composable
+private fun DriftStatusText(stats: DriftStats) {
+    val lines = buildList {
+        if (stats.wordsObserved == 0 || stats.missRate.total == 0) {
+            add(stringRes(R.string.settings__drift__status__empty))
+        } else {
+            val missRate = String.format(java.util.Locale.getDefault(), "%.1f %%", stats.missRate.rate * 100f)
+            add(
+                stringRes(
+                    R.string.settings__drift__status__summary,
+                    "words" to stats.wordsObserved.toString(),
+                    "miss_rate" to missRate,
+                    "keys" to stats.calibratedKeys.toString(),
+                    "fine" to stats.fineTunedKeys.toString(),
+                )
+            )
+        }
+        if (stats.isCheckRunning) {
+            add(stringRes(R.string.settings__drift__status__check_running))
+        } else {
+            when (stats.lastVerdict) {
+                DriftCheckVerdict.BETTER -> add(stringRes(R.string.settings__drift__status__verdict_better))
+                DriftCheckVerdict.WORSE -> add(stringRes(R.string.settings__drift__status__verdict_worse))
+                DriftCheckVerdict.NEUTRAL -> add(stringRes(R.string.settings__drift__status__verdict_neutral))
+                DriftCheckVerdict.INCONCLUSIVE -> add(stringRes(R.string.settings__drift__status__verdict_inconclusive))
+                null -> Unit
+            }
+        }
+    }
+    Text(
+        text = lines.joinToString("\n"),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+    )
 }

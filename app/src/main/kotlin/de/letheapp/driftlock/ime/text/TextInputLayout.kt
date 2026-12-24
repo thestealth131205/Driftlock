@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import de.letheapp.driftlock.R
 import de.letheapp.driftlock.app.FlorisPreferenceStore
+import de.letheapp.driftlock.ime.keyboard3.ImeLayerIds
 import de.letheapp.driftlock.ime.keyboard3.LocalImeController
 import de.letheapp.driftlock.ime.keyboard3.ui.ImeKeyboardBox
 import de.letheapp.driftlock.ime.smartbar.IncognitoDisplayMode
@@ -37,7 +38,10 @@ import de.letheapp.driftlock.ime.smartbar.InlineSuggestionsStyleCache
 import de.letheapp.driftlock.ime.smartbar.Smartbar
 import de.letheapp.driftlock.ime.smartbar.quickaction.QuickActionsOverflowPanel
 import de.letheapp.driftlock.ime.theme.FlorisImeUi
+import de.letheapp.driftlock.lethe.LetheCommandBridge
+import de.letheapp.driftlock.lethe.LetheCommandMenuPanel
 import dev.patrickgold.jetpref.datastore.model.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import org.florisboard.lib.snygg.ui.SnyggIcon
 
 @Composable
@@ -57,6 +61,17 @@ fun TextInputLayout(
 
     InlineSuggestionsStyleCache()
 
+    val letheCommandState by LetheCommandBridge.state.collectAsState()
+    val letheCommands = letheCommandState?.commands.orEmpty()
+    val isLetheCodeMode = letheCommandState?.isCodeMode == true
+    LaunchedEffect(isLetheCodeMode) {
+        // Already inside a coroutine here - use the suspend variant directly, never the
+        // runBlocking-wrapped updateStateBlocking() (risks blocking the main thread on itself).
+        imeController.updateState {
+            switchTouchLayer(if (isLetheCodeMode) ImeLayerIds.Symbols else ImeLayerIds.Base)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -65,6 +80,8 @@ fun TextInputLayout(
         Smartbar()
         if (isActionsOverflowVisible) {
             QuickActionsOverflowPanel()
+        } else if (letheCommands.isNotEmpty()) {
+            LetheCommandMenuPanel(letheCommands)
         } else {
             Box {
                 val incognitoDisplayMode by prefs.keyboard.incognitoDisplayMode.collectAsState()

@@ -55,7 +55,8 @@ import org.florisboard.lib.snygg.ui.SnyggBox
  * dropdown stays hidden in that case (see `ChatScreen.kt`'s `driftLockActive` gate).
  *
  * Tapping a tile reports the choice back to Lethe via [LetheCommandBridge.selectCommand]; Lethe
- * sends the command right away. "Tastatur" closes the menu via [LetheCommandBridge.cancel].
+ * briefly shows it in the chat's text field, then sends it. "Tastatur" closes the menu via
+ * [LetheCommandBridge.cancel].
  * The panel keeps the full keyboard height so Lethe's input bar doesn't jump.
  */
 @Composable

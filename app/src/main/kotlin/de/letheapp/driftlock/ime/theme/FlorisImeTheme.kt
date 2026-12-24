@@ -53,6 +53,7 @@ import org.florisboard.lib.snygg.value.SnyggValue
  */
 private const val PrimaryVar = "--primary"
 private const val PrimaryVariantVar = "--primary-variant"
+private const val OnPrimaryVar = "--on-primary"
 
 /**
  * Substitutes [accentColor] for the hardcoded `--primary`/`--primary-variant` values of
@@ -62,6 +63,11 @@ private const val PrimaryVariantVar = "--primary-variant"
  *   `dynamic-light-color(...)`/`dynamic-dark-color(...)`, e.g. the Material You variants,
  *   already react to the system/dynamic accent color via [ProvideSnyggTheme] and are left
  *   untouched here to avoid double-applying the override).
+ *
+ * Also recomputes `--on-primary` (the Enter key's icon/label color) from [accentColor]'s own
+ * luminance, so a light accent color (e.g. yellow) gets a dark icon and a dark accent color gets
+ * a light one, instead of keeping the theme's own fixed `--on-primary` which was only tuned for
+ * that theme's original primary color.
  *
  * If the user hasn't set a custom accent color, the original stylesheet (and thus the
  * theme's own hardcoded look) is returned unchanged.
@@ -77,6 +83,9 @@ private fun SnyggStylesheet.withAccentColorOverride(accentColor: Color): SnyggSt
     definesEditor.properties[PrimaryVar] = SnyggStaticColorValue(accentColor)
     if (definesEditor.properties[PrimaryVariantVar] is SnyggStaticColorValue) {
         definesEditor.properties[PrimaryVariantVar] = SnyggStaticColorValue(accentColor.darkenedVariant())
+    }
+    if (definesEditor.properties[OnPrimaryVar] is SnyggStaticColorValue) {
+        definesEditor.properties[OnPrimaryVar] = SnyggStaticColorValue(autoSymbolColorFor(accentColor))
     }
     return editor.build()
 }
@@ -120,7 +129,8 @@ data class KeyDesignOverrides(
  * - background: replaced by the custom key color (pressed rules get a darkened variant), except for
  *   accent keys (Enter) whose background refers to `--primary*` — those keep following the accent color.
  * - foreground (label text): replaced by the custom text color, except for rules using `--secondary*`
- *   (e.g. the caps-lock highlight), which stay a status indicator.
+ *   (e.g. the caps-lock highlight), which stay a status indicator, and accent keys (Enter), which keep
+ *   following `--on-primary` so their icon/label stays readable against the accent-colored background.
  * - opacity: multiplied into every resolved key background while a background image is active.
  *
  * Symbol (icon) color can't be expressed here, because Snygg uses `foreground` for both text and icons;
@@ -165,7 +175,7 @@ private fun SnyggStylesheet.withKeyDesignOverrides(overrides: KeyDesignOverrides
 
         val foreground = properties[Snygg.Foreground]
         val isStatusForeground = foreground.varKey()?.startsWith("--secondary") == true
-        if (overrides.keyText.isSpecified && !isStatusForeground &&
+        if (overrides.keyText.isSpecified && !isStatusForeground && !isAccentKey &&
             (foreground != null || rule.attributes.isEmpty())
         ) {
             properties[Snygg.Foreground] = SnyggStaticColorValue(overrides.keyText)

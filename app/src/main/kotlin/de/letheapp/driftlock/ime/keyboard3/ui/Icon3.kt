@@ -54,6 +54,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
@@ -131,12 +132,17 @@ fun Icon3(
     }
 
     if (imageVector != null) {
+        // The Enter key always keeps the theme's accent-aware `--on-primary` color (see
+        // FlorisImeTheme.withAccentColorOverride) instead of the design editor's "automatic
+        // symbol color" for normal keys, since that one is derived from the normal key
+        // background, not the Enter key's accent-colored background.
+        val tint = if (value == ImeIcons.Enter) Color.Unspecified else LocalKeySymbolColor.current
         SnyggIcon(
             imageVector = imageVector,
             modifier = modifier,
             elementName = elementName,
             attributes = attributes,
-            tint = LocalKeySymbolColor.current,
+            tint = tint,
         )
     }
 }

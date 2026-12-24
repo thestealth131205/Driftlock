@@ -96,8 +96,9 @@ object LetheCommandBridge {
 
     /**
      * Reports back to Lethe which command the user tapped in DriftLock's own graphical menu.
-     * Lethe inserts it into the open chat's text field exactly like a tap on its in-app dropdown
-     * would - DriftLock never touches the input field itself for this, it only relays the choice.
+     * Lethe briefly shows it in the open chat's text field (like a tap on its in-app dropdown
+     * would) and then sends it automatically - DriftLock never touches the input field itself for
+     * this, it only relays the choice.
      */
     fun selectCommand(context: Context, command: String) {
         try {

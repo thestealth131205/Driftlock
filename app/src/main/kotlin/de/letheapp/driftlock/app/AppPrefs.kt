@@ -438,6 +438,10 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "keyboard__number_row",
             default = false,
         )
+        val numberLongPressOnTopRow = boolean(
+            key = "keyboard__number_long_press_on_top_row",
+            default = true,
+        )
         val spaceBarMode = enum(
             key = "keyboard__space_bar_display_mode",
             default = SpaceBarMode.CURRENT_LANGUAGE,

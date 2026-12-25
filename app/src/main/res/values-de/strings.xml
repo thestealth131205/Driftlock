@@ -321,6 +321,8 @@
     <string name="settings__keyboard__title" comment="Title of Keyboard preferences screen">Tastatur</string>
     <string name="pref__keyboard__number_row__label" comment="Preference title">Zahlenreihe</string>
     <string name="pref__keyboard__number_row__summary" comment="Preference summary">Eine Zahlenreihe über dem Tastaturlayout anzeigen</string>
+    <string name="pref__keyboard__number_long_press_on_top_row__label" comment="Preference title">Zahlen per Langdruck</string>
+    <string name="pref__keyboard__number_long_press_on_top_row__summary" comment="Preference summary">Die obere Buchstabenreihe (Q bis P) gedrückt halten, um die Ziffern 1 bis 0 einzugeben</string>
     <string name="pref__keyboard__hinted_number_row_mode__label" comment="Preference title">Angedeutete Zahlenreihe</string>
     <string name="pref__keyboard__hinted_symbols_mode__label" comment="Preference title">Angedeutete Symbole</string>
     <string name="pref__keyboard__utility_key_enabled__label" comment="Preference title">Utility-Taste anzeigen</string>

@@ -42,11 +42,16 @@ private val SUPPORTED_LAYOUTS_BY_LANGUAGE = mapOf(
 
 // TODO this is just a placeholder testing code, must be replaced by proper logic & extension-aware logic
 @OptIn(WillRequireMigrationToRichErrors::class)
-suspend fun loadFoundationKeyboard(imeController: ImeController, storage: Storage, language: String = "en") {
-    suspend fun loadAssetFile(path: String): TextSourceFile {
+suspend fun loadFoundationKeyboard(
+    imeController: ImeController,
+    storage: Storage,
+    language: String = "en",
+    numberLongPressOnTopRow: Boolean = false,
+) {
+    suspend fun loadAssetFile(path: String, transform: (String) -> String = { it }): TextSourceFile {
         val xml = withContext(Dispatchers.IO) {
             val ref = FlorisRef.assets("extensions/org.florisboard.k3.foundation/$path")
-            storage.readText(ref)
+            transform(storage.readText(ref))
         }
         val sourceFile = TextSourceFile(object : SourceFileRef {
             override fun toString(): String {
@@ -64,7 +69,9 @@ suspend fun loadFoundationKeyboard(imeController: ImeController, storage: Storag
         keys = listOf("flex://org.florisboard.k3.foundation/keys-implied.xml"),
     )
     val layoutPath = SUPPORTED_LAYOUTS_BY_LANGUAGE[language] ?: SUPPORTED_LAYOUTS_BY_LANGUAGE.getValue("en")
-    val file = loadAssetFile(layoutPath)
+    val file = loadAssetFile(layoutPath) { xml ->
+        if (numberLongPressOnTopRow) withNumberLongPressOnTopRow(xml) else xml
+    }
     val result = file.compileToModel(importResolver, impliedImports)
     for (report in result.reports) {
         flogError { report.cause?.stackTraceToString() ?: "" }
@@ -73,5 +80,51 @@ suspend fun loadFoundationKeyboard(imeController: ImeController, storage: Storag
         imeController.updateState {
             switchModel(result.model)
         }
+    }
+}
+
+private val TOP_ROW_DIGITS = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+
+/**
+ * Makes the digits 1-0 the long-press default of the first ten keys in the top row of the touch `base` layer (and
+ * their uppercase counterparts in the `shift` layer), e.g. long-pressing "q" types "1". Existing long-press keys
+ * (accents etc.) stay available in the popup, the digit is just prepended and becomes the default selection.
+ *
+ * Done as a source transformation before compilation, since the layout XML is the only place where long-press
+ * mappings are defined. Derives the top row from the layout itself, so it works for QWERTZ and QWERTY alike.
+ */
+internal fun withNumberLongPressOnTopRow(xml: String): String {
+    val baseLayerIndex = xml.indexOf("<layer id=\"base\">")
+    if (baseLayerIndex < 0) return xml
+    val topRowKeys = Regex("""<row\s+keys="([^"]*)"""").find(xml, baseLayerIndex)
+        ?.groupValues?.get(1)?.trim()?.split(Regex("\\s+"))
+        ?: return xml
+    var result = xml
+    topRowKeys.take(TOP_ROW_DIGITS.size).forEachIndexed { index, keyId ->
+        val digit = TOP_ROW_DIGITS[index]
+        for (id in setOf(keyId, keyId.uppercase())) {
+            result = addLongPressDefault(result, id, digit)
+        }
+    }
+    return result
+}
+
+private fun addLongPressDefault(xml: String, keyId: String, longPressKeyId: String): String {
+    val keyRegex = Regex("""<key\s+id="${Regex.escape(keyId)}"([^>]*?)/>""")
+    return keyRegex.replace(xml) { match ->
+        var attrs = match.groupValues[1]
+        val idsRegex = Regex("""longPressKeyIds="([^"]*)"""")
+        attrs = if (idsRegex.containsMatchIn(attrs)) {
+            idsRegex.replace(attrs) { """longPressKeyIds="$longPressKeyId ${it.groupValues[1]}"""" }
+        } else {
+            """$attrs longPressKeyIds="$longPressKeyId""""
+        }
+        val defaultRegex = Regex("""longPressDefaultKeyId="[^"]*"""")
+        attrs = if (defaultRegex.containsMatchIn(attrs)) {
+            defaultRegex.replace(attrs, """longPressDefaultKeyId="$longPressKeyId"""")
+        } else {
+            """$attrs longPressDefaultKeyId="$longPressKeyId""""
+        }
+        """<key id="$keyId"$attrs/>"""
     }
 }

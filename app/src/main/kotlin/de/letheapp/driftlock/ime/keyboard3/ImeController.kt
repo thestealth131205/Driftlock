@@ -175,9 +175,18 @@ class ImeController(
 
         // TODO proper stateful compilation
         scope.launch {
-            subtypeManager.activeSubtypeFlow.map { it.primaryLocale.language }.distinctUntilChanged()
-                .collectLatest { language ->
-                    loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value, language)
+            combine(
+                subtypeManager.activeSubtypeFlow.map { it.primaryLocale.language },
+                prefs.keyboard.numberLongPressOnTopRow.asFlow(),
+            ) { language, numberLongPress -> language to numberLongPress }
+                .distinctUntilChanged()
+                .collectLatest { (language, numberLongPress) ->
+                    loadFoundationKeyboard(
+                        this@ImeController,
+                        storageController.activeStorage.value,
+                        language,
+                        numberLongPressOnTopRow = numberLongPress,
+                    )
                 }
         }
     }

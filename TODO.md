@@ -260,3 +260,12 @@ Zwei getrennte Vorhaben, beide als neue Vorschlagsquellen zusätzlich zum besteh
 - [x] **Feinjustierung ohne Vorschlagsauswahl:** Konvergierte Tasten (≥ 15 Samples, MAD < 35 % Radius) bekommen alle 10 Wörter einen neuen Offset aus dem gewichteten Median aller Touches im 60-Wörter-Fenster (Fehltreffer ×1, autokorrigiert/Vorschlag ×1, sauber getippt ×0,6) — Lloyd-/k-Means-artige Annäherung an die echte Trefferzone. Feinjustierte Offsets werden persistiert.
 - [x] Statuszeile im Drift-Kompensations-Screen (Wörter im Fenster, Fehltrefferquote, kalibrierte/feinjustierte Tasten, Ergebnis der letzten Prüfung), DE/EN.
 - Offen: Fenster selbst wird nicht persistiert (nach Neustart ~20 Wörter bis zur ersten Prüfung); Backspace-Korrekturen mitten im Wort werden weiterhin nur über den Aligner abgefangen, nicht explizit als Fehltreffer gezählt.
+
+## Phase 18 — Zahlen per Langdruck + Ziffern nicht autokorrigieren (2026-12-25)
+
+- [x] Neuer Schalter `prefs.keyboard.numberLongPressOnTopRow` (Default an) unter Einstellungen → Tastatur → „Zahlen per Langdruck".
+  `Loader.kt#withNumberLongPressOnTopRow()` ergänzt vor dem Kompilieren die Ziffern 1–0 als Langdruck-Standard der oberen
+  Reihe (aus `<layer id="base">` abgeleitet, klappt für QWERTZ und QWERTY, Groß-/Kleinbuchstaben). Vorhandene Akzente bleiben im Popup.
+  `ImeController` lädt das Layout neu, wenn sich Sprache oder Schalter ändern.
+- [x] Bug: „2" + Leertaste wurde zu „s" autokorrigiert. `LatinLanguageProvider` korrigiert jetzt keine Wörter mit Ziffern oder
+  ohne Buchstaben mehr und bietet für einzelne Zeichen keine Tippfehler-Korrekturen mehr an (nur Vervollständigungen).

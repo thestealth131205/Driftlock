@@ -126,7 +126,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         isPrivateSession: Boolean,
     ): SpellingResult {
         val lowerWord = word.lowercase()
-        if (lowerWord.isBlank()) {
+        if (lowerWord.isBlank() || !isCorrectableWord(lowerWord)) {
             return SpellingResult.validWord()
         }
         val language = dictionaryLanguageFor(subtype.primaryLocale)
@@ -153,7 +153,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         isPrivateSession: Boolean,
     ): List<SuggestionCandidate> {
         val word = content.compositionText?.toString()
-        if (word.isNullOrBlank()) {
+        if (word.isNullOrBlank() || !isCorrectableWord(word)) {
             return emptyList()
         }
         val lowerWord = word.lowercase()
@@ -251,6 +251,15 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
      * length-bucketed words that could possibly be within [maxDistance] - both of which make this cheap enough
      * to run on every keystroke against a dictionary of tens of thousands of words.
      */
+    /**
+     * Only real words made of letters are spell-checked/corrected. Anything containing a digit (numbers like "2",
+     * "2024", "3x", times, prices, ...) or no letter at all must never be "corrected", otherwise a single typed
+     * digit would e.g. be replaced by the single-letter dictionary word "s" on the next space.
+     */
+    private fun isCorrectableWord(word: String): Boolean {
+        return word.any { it.isLetter() } && word.none { it.isDigit() }
+    }
+
     private fun findClosestWords(word: String, dictionary: LoadedDictionary, limit: Int): List<WordMatch> {
         if (limit <= 0) {
             return emptyList()
@@ -270,6 +279,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             val (candidate, frequency) = sorted[index]
             results += WordMatch(candidate, 0, maxDistance, frequency)
             index++
+        }
+
+        // A single typed character is almost always intentional (or the start of a word) - "correcting" it to any
+        // other 1-2 letter word would be pure guessing, so only completions are offered for it.
+        if (word.length < 2) {
+            return results.sortedWith(compareBy({ it.distance }, { -it.frequency })).take(limit)
         }
 
         // Typo corrections: only words whose length is within the edit-distance budget can possibly match.

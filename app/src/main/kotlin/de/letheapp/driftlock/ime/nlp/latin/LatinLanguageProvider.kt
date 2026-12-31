@@ -176,8 +176,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 },
                 // Only ever auto-commit the top candidate, and only if the typed word is not already a known word
                 // (otherwise we would "correct" a word the user intentionally typed correctly) and the suggestion is
-                // reasonably close to what was typed.
-                isEligibleForAutoCommit = index == 0 && !isKnownWord && !isExactOrPrefixMatch && match.frequency > 0,
+                // reasonably close to what was typed. Auto-commit is restricted to single-edit typos (distance 1) -
+                // at distance 2/3 the "closest" dictionary word is often a different word entirely (a name, slang,
+                // or foreign word we simply don't know), and silently swapping it without the user ever picking a
+                // suggestion is more surprising than helpful. Those candidates still show up in the suggestion bar.
+                isEligibleForAutoCommit = index == 0 && !isKnownWord && !isExactOrPrefixMatch && match.frequency > 0 &&
+                    match.distance <= 1,
                 sourceProvider = this@LatinLanguageProvider,
             )
         }

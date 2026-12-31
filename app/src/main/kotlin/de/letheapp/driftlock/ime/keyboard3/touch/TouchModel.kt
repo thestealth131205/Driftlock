@@ -125,6 +125,7 @@ class TouchKey(
 
     companion object {
         val FnKeyId = K3KeyId("fn-key")
+        val PeriodKeyId = K3KeyId("period")
     }
 }
 
@@ -188,13 +189,30 @@ private fun FnKeyAction.asK3Key(): K3Key {
     )
 }
 
+// Email-address mode: the period key next to the space bar turns into a domain-suffix key (default ".de", with
+// ".com"/".fr"/".nl" as long-press alternatives) while the user is composing an email address. See
+// TouchModelOptions.emailDomainModeActive and ImeController.isComposingEmailAddress for how this is toggled.
+private const val EMAIL_DOMAIN_DEFAULT = ".de"
+private val EMAIL_DOMAIN_ALTERNATIVES = listOf(".com", ".fr", ".nl")
+
+private fun K3Key.asEmailDomainKey(suffix: String): K3Key {
+    return K3Key(
+        id = K3KeyId("email-domain-${suffix.removePrefix(".")}"),
+        output = suffix.asK3String(),
+        width = width,
+        origin = TouchModelComputeRef,
+    )
+}
+
 private fun computeTouchKeyboard(
     model: K3Model,
     layersGroup: K3TouchLayers,
     options: TouchModelOptions,
 ): TouchKeyboard {
     val layers = layersGroup.layers
-    val keyPredicate = { key: K3Key -> options.fnKeyEnabled || key.id != TouchKey.FnKeyId }
+    val keyPredicate = { key: K3Key ->
+        key.id != TouchKey.FnKeyId || (options.fnKeyEnabled && !options.emailDomainModeActive)
+    }
 
     val numberRow = if (options.showNumberRow) {
         val numberRowLayer = layers[ImeLayerIds.Numrow]
@@ -256,6 +274,7 @@ private fun computeTouchKeyboard(
                 }
                 for ((i, key) in row.withIndex()) {
                     val isFnKey = key.id == TouchKey.FnKeyId
+                    val isPeriodEmailKey = options.emailDomainModeActive && key.id == TouchKey.PeriodKeyId
                     val keyWidthPx = keyWidths[i]
                     val keyBoundsPx = Rect(
                         offset = Offset(currentX, currentY),
@@ -288,6 +307,14 @@ private fun computeTouchKeyboard(
                                 data = key,
                             )
                         }
+                        isPeriodEmailKey -> EMAIL_DOMAIN_ALTERNATIVES.map { suffix ->
+                            val domainKey = key.asEmailDomainKey(suffix)
+                            TouchPopupKey(
+                                bounds = Rect.Zero,
+                                display = computeKeyDisplay(model, domainKey),
+                                data = domainKey,
+                            )
+                        }
                         else -> key.longPressKeyIds?.let { longPressKeyIds ->
                             val defaultKeyId = key.longPressDefaultKeyId ?: longPressKeyIds.first()
                             val defaultKeyIndex = longPressKeyIds.indexOf(defaultKeyId)
@@ -310,6 +337,7 @@ private fun computeTouchKeyboard(
                     }
                     val multiTapKeys = when {
                         isFnKey -> emptyList() // no support for multi-tap on fn key
+                        isPeriodEmailKey -> emptyList() // the period key's own multi-tap is replaced by the domain popup
                         else -> key.multiTapKeyIds?.let { multiTapKeyIds ->
                             buildList {
                                 add(
@@ -332,9 +360,14 @@ private fun computeTouchKeyboard(
                     }
                     val flicks = when {
                         isFnKey -> null // TODO
+                        isPeriodEmailKey -> null
                         else -> key.flickId?.let { model.flicks.byFlickId[it] }
                     }
-                    val attrs = if (isFnKey) options.fnKeyArrangement.simpleAction.asK3Key() else key
+                    val attrs = when {
+                        isFnKey -> options.fnKeyArrangement.simpleAction.asK3Key()
+                        isPeriodEmailKey -> key.asEmailDomainKey(EMAIL_DOMAIN_DEFAULT)
+                        else -> key
+                    }
                     val display = computeKeyDisplay(model, attrs)
                     val touchKey = TouchKey(
                         bounds = keyBoundsPx,

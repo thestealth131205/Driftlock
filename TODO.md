@@ -269,3 +269,22 @@ Zwei getrennte Vorhaben, beide als neue Vorschlagsquellen zusätzlich zum besteh
   `ImeController` lädt das Layout neu, wenn sich Sprache oder Schalter ändern.
 - [x] Bug: „2" + Leertaste wurde zu „s" autokorrigiert. `LatinLanguageProvider` korrigiert jetzt keine Wörter mit Ziffern oder
   ohne Buchstaben mehr und bietet für einzelne Zeichen keine Tippfehler-Korrekturen mehr an (nur Vervollständigungen).
+
+## Phase 19 — E-Mail-Tastenreihe (umgesetzt 2026-12-31, noch nicht gebaut)
+
+- [x] Neuer Zustand `ImeController.isComposingEmailAddress` (`MutableStateFlow<Boolean>`): true, solange das aktuell komponierte Wort
+  ein „@" enthält. Aktualisiert nach jedem `emitText`/`emitBackspace`, zurückgesetzt bei Wortgrenze, Vorschlag-Tap
+  (`emitCompletion`) oder Raw-Input-Feldern. Fließt über `activeTouchModelOptions` (`TouchModelOptions.emailDomainModeActive`)
+  in die Tastengeometrie — jede Änderung löst automatisch eine `TouchModel`-Neuberechnung aus (bestehender
+  `LaunchedEffect(model, touchModelOptions)`-Mechanismus in `ImeKeyboardBox.kt`, keine UI-Änderung nötig).
+- [x] `TouchModel.kt`: Solange `emailDomainModeActive` aktiv ist,
+  - wird die Fn-/Smiley-Taste über denselben Filter wie `fnKeyEnabled` aus der untersten Reihe entfernt — die
+    Leertaste übernimmt ihre Breite automatisch (bestehende Gewichts-Neuberechnung pro Reihe, kein Sonderfall nötig),
+  - wird die Punkt-Taste (`K3KeyId("period")`) durch einen synthetischen Key mit Output „.de" ersetzt
+    (`K3Key.asEmailDomainKey()`, analog zum bestehenden `FnKeyAction.asK3Key()`-Muster, umgeht `model.keys.byKeyId`),
+    mit „.com"/".fr"/".nl" als Langdruck-Alternativen (eigene `TouchPopupKey`-Liste statt der normalen
+    `longPressKeyIds`-Auflösung).
+- [x] Nach einem Leerzeichen/Satzzeichen (Wortgrenze) wechselt die Anzeige automatisch zurück zu Smiley + normalem Punkt.
+- Offen: Kein expliziter Reset beim Wechsel des Eingabefelds (nur bei Wortgrenze/Vorschlag/Backspace) — unkritisch, der
+  nächste Tastendruck im neuen Feld korrigiert den Zustand ohnehin. Langdruck-Hinweis-Icon zeigt „.de" (erste Alternative
+  wäre „.com") statt eines expliziten „weitere Optionen"-Symbols — rein kosmetisch.

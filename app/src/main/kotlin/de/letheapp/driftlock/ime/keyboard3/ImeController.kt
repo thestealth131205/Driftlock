@@ -122,6 +122,11 @@ class ImeController(
     // autocorrection undone via backspace, so its (wrong) training can be taken back. See rememberPointerTracker.
     val wordCommitEvents = MutableSharedFlow<WordCommitEvent>(extraBufferCapacity = 8)
 
+    // True while the current word being composed contains "@" (i.e. an email address). Feeds into
+    // activeTouchModelOptions so the bottom row can swap its emoji/period keys for email-typing helpers, see
+    // TouchModelOptions.emailDomainModeActive. Updated after every text emit/backspace, reset at a word boundary.
+    val isComposingEmailAddress = MutableStateFlow(false)
+
     // Tracks the most recent autocorrect replacement so a following backspace can undo it instead of just
     // deleting one character. Cleared/consumed after a single use, see [UpdateImeStateScope.emitBackspace].
     private var lastAutoCommit: AutoCommitRecord? = null
@@ -142,6 +147,7 @@ class ImeController(
         prefs.keyboard.multiTapHighlightEnabled.asFlow(),
         prefs.keyboard.flickKeyHintEnabled.asFlow(),
         prefs.keyboard.flickKeyHintPlacement.asFlow(),
+        isComposingEmailAddress,
     ) { values ->
         TouchModelOptions(
             showNumberRow = values[0] as Boolean,
@@ -152,6 +158,7 @@ class ImeController(
             multiTapHighlightEnabled = values[5] as Boolean,
             flickKeyHintEnabled = values[6] as Boolean,
             flickKeyHintPlacement = values[7] as FlickKeyHintPlacement,
+            emailDomainModeActive = values[8] as Boolean,
         )
     }.stateIn(scope, SharingStarted.Eagerly, TouchModelOptions.Default)
 
@@ -396,6 +403,7 @@ class ImeController(
             super.emitText(value)
             expectedContentQueue.push(state.content)
             reevaluateInputShiftState()
+            isComposingEmailAddress.value = if (isBoundary) false else currentComposingWord()?.contains('@') == true
             if (correction != null) {
                 lastAutoCommit = AutoCommitRecord(
                     originalText = correction.first,
@@ -625,6 +633,7 @@ class ImeController(
             if (info.isRawInputEditor) {
                 state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL)
                 lastAutoCommit = null
+                isComposingEmailAddress.value = false
                 return
             }
             val autoCommit = lastAutoCommit
@@ -651,6 +660,7 @@ class ImeController(
                 )
                 expectedContentQueue.push(state.content)
                 wordCommitEvents.tryEmit(WordCommitEvent.AutoCorrectUndone)
+                isComposingEmailAddress.value = currentComposingWord()?.contains('@') == true
                 return
             }
             val textBefore = state.content.surroundingText.textBefore
@@ -659,10 +669,12 @@ class ImeController(
                 //  emulate KEYCODE_DEL
                 state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL)
                 expectedContentQueue.clear()
+                isComposingEmailAddress.value = false
                 return
             }
             super.emitBackspace()
             expectedContentQueue.push(state.content)
+            isComposingEmailAddress.value = currentComposingWord()?.contains('@') == true
         }
 
         fun emitForwardDelete() {
@@ -848,6 +860,7 @@ class ImeController(
                 content = state.content.withReplacedTextBefore(textBefore.dropLast(wordLen) + text, newSelection),
             )
             lastAutoCommit = null
+            isComposingEmailAddress.value = false
             nlpManager.clearSuggestions()
             expectedContentQueue.push(state.content)
             if (text.isNotBlank()) {

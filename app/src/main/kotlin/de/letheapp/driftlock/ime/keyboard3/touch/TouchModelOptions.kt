@@ -28,6 +28,10 @@ data class TouchModelOptions(
     val multiTapHighlightEnabled: Boolean,
     val flickKeyHintEnabled: Boolean,
     val flickKeyHintPlacement: FlickKeyHintPlacement,
+    // True while the user is composing an email address (current word contains "@"). While active, the emoji/fn
+    // key next to the space bar is hidden (space widens into its slot) and the period key turns into a ".de"
+    // domain-suffix key with ".com"/".fr"/".nl" as long-press alternatives. See ImeController.isComposingEmailAddress.
+    val emailDomainModeActive: Boolean = false,
 ) {
     companion object {
         val Default = TouchModelOptions(
@@ -39,6 +43,7 @@ data class TouchModelOptions(
             multiTapHighlightEnabled = true,
             flickKeyHintEnabled = false,
             flickKeyHintPlacement = FlickKeyHintPlacement.CARDINAL,
+            emailDomainModeActive = false,
         )
     }
 }
